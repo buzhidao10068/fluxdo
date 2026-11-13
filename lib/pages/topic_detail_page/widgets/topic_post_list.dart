@@ -36,6 +36,7 @@ import '../../../widgets/post/quote_image_scope.dart';
 import 'topic_detail_header.dart';
 import 'shared_issue_button.dart';
 import 'topic_more_topics.dart';
+import 'topic_status_notices.dart';
 import 'typing_indicator.dart';
 import 'pending_posts_section.dart';
 import 'private_message_participants.dart';
@@ -1332,6 +1333,11 @@ class _TopicPostListState extends State<TopicPostList> {
                   }
                   return const SliverToBoxAdapter(child: SizedBox.shrink());
                 },
+              ),
+
+            if (!hasMoreAfter)
+              SliverToBoxAdapter(
+                child: _wrapContent(context, TopicStatusNotices(detail: detail)),
               ),
 
             // 帖子流末尾的推荐区(相关话题 / 建议话题),对齐网页版
