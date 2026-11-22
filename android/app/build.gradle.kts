@@ -85,6 +85,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "FluxDO"
     }
 
     signingConfigs {
@@ -114,6 +115,10 @@ android {
 
         debug {
             signingConfig = signingConfigs.getByName(releaseBuildSigningName)
+            if (providers.gradleProperty("ciDebugPackage").orNull == "true") {
+                applicationIdSuffix = ".ci"
+                manifestPlaceholders["appLabel"] = "FluxDO 测试版"
+            }
         }
 
         getByName("profile") {

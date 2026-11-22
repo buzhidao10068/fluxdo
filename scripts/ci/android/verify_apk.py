@@ -52,6 +52,7 @@ def main():
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--build-tools", default="36.0.0")
     parser.add_argument("--expected-cert", default="")
+    parser.add_argument("--expected-application-id", default="com.buzhidao10068.fluxdo")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     tools = args.sdk / "build-tools" / args.build_tools
@@ -64,7 +65,7 @@ def main():
     minimum = re.search(r"^(?:minSdkVersion|sdkVersion):'(\d+)'", badging, re.M)
     target = re.search(r"^targetSdkVersion:'(\d+)'", badging, re.M)
     require(package and minimum and target, "APK manifest 信息不完整")
-    require(package[1] == "com.buzhidao10068.fluxdo", "APK 应用标识不符")
+    require(package[1] == args.expected_application_id, "APK 应用标识不符")
     version = re.search(r"^version:\s*(\S+)", (ROOT / "pubspec.yaml").read_text(encoding="utf-8"), re.M)[1]
     version_name, version_code = version.split("+")
     require([package[3], package[2]] == [version_name, version_code], "APK 版本与 pubspec.yaml 不符")

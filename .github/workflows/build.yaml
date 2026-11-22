@@ -31,6 +31,7 @@ jobs:
       ANDROID_NDK_VERSION: '28.2.13676358'
       BUILD_MODE: ${{ inputs.candidate == true && 'release' || 'debug' }}
       ORG_GRADLE_PROJECT_requireReleaseSigning: ${{ inputs.candidate == true && 'true' || 'false' }}
+      ORG_GRADLE_PROJECT_ciDebugPackage: ${{ inputs.candidate == true && 'false' || 'true' }}
       ORG_GRADLE_PROJECT_enableFirebase: 'false'
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +102,11 @@ jobs:
         env:
           EXPECTED_CERT: ${{ inputs.candidate == true && vars.ANDROID_SIGNING_CERT_SHA256 || '' }}
         run: |
-          python3 scripts/ci/android/verify_apk.py --apk "build/app/outputs/flutter-apk/app-$BUILD_MODE.apk" --mode "$BUILD_MODE" --sdk "$ANDROID_HOME" --build-tools 36.0.0 --expected-cert "$EXPECTED_CERT" --output build/delivery/apk-evidence.json
+          EXPECTED_APPLICATION_ID='com.buzhidao10068.fluxdo'
+          if [ "$BUILD_MODE" = debug ] && [ '${{ inputs.candidate }}' != 'true' ]; then
+            EXPECTED_APPLICATION_ID="$EXPECTED_APPLICATION_ID.ci"
+          fi
+          python3 scripts/ci/android/verify_apk.py --apk "build/app/outputs/flutter-apk/app-$BUILD_MODE.apk" --mode "$BUILD_MODE" --sdk "$ANDROID_HOME" --expected-application-id "$EXPECTED_APPLICATION_ID" --expected-cert "$EXPECTED_CERT" --output build/delivery/apk-evidence.json
 
       - name: Upload APK, symbols and evidence
         if: always()
