@@ -57,6 +57,7 @@ class _VoiceRecorderSheetState extends State<_VoiceRecorderSheet> {
   /// 白抛异常;debug 合成路径完全不碰录音插件)。
   AudioRecorder? _recorder;
   AudioPlayer? _player;
+  String? _playerPath;
 
   _Phase _phase = _Phase.idle;
   String? _path;
@@ -200,15 +201,18 @@ class _VoiceRecorderSheetState extends State<_VoiceRecorderSheet> {
       await player.pause();
       return;
     }
-    if (player.audioSource == null ||
+    if (_playerPath != path ||
+        player.audioSource == null ||
         player.processingState == ProcessingState.completed) {
       await player.setFilePath(path);
+      _playerPath = path;
     }
     unawaited(player.play());
   }
 
   Future<void> _retake() async {
     await _player?.stop();
+    _playerPath = null;
     final old = _path;
     if (old != null) {
       unawaited(File(old).delete().catchError((_) => File(old)));
