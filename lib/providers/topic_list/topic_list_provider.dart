@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../constants.dart';
 import '../../models/topic.dart';
 import '../../services/preloaded_data_service.dart';
 import '../../services/discourse/discourse_service.dart';
@@ -22,6 +24,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
 
   final int? _categoryId;
   int _requestGeneration = 0;
+  String? _nextCursor;
   final Map<int, Tag> _knownTags = {};
   Iterable<Tag> get knownTags => _knownTags.values;
 
@@ -74,6 +77,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
     final sortAscending = ref.read(topicSortAscendingProvider);
 
     resetPagingState();
+    _nextCursor = null;
 
     // 获取排序 API 参数
     final orderParam = sortOrder.apiValue;
@@ -86,7 +90,8 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
 
     // 优化：如果是 latest 列表且没有筛选条件且没有自定义排序，优先同步使用预加载数据
     // 这样可以避免显示 loading 状态
-    if (currentFilter == TopicListFilter.latest &&
+    if (!AppConstants.baseUrl.contains('nodeloc.com') &&
+        currentFilter == TopicListFilter.latest &&
         filter.isEmpty &&
         orderParam == null) {
       final preloadedService = PreloadedDataService();
@@ -131,7 +136,16 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
     final result = _paginationHelper.processRefresh(
       PaginationResult(items: response.topics, moreUrl: response.moreTopicsUrl),
     );
-    return completePagedRefresh(PagedPage.fromPagination(result));
+    _nextCursor = response.nextCursor;
+    return completePagedRefresh(
+      PagedPage(
+        items: result.items,
+        hasMore: AppConstants.baseUrl.contains('nodeloc.com')
+            ? response.nextCursor != null && response.nextCursor!.isNotEmpty
+            : result.hasMore,
+        advancePage: !AppConstants.baseUrl.contains('nodeloc.com'),
+      ),
+    );
   }
 
   Future<TopicListResponse> _fetchTopics(
@@ -142,6 +156,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
     String? order,
     bool? ascending,
     String? subset,
+    String? cursor,
   }) async {
     final response = await _requestTopics(
       service,
@@ -151,6 +166,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
       order: order,
       ascending: ascending,
       subset: subset,
+      cursor: cursor,
     );
     if (ref.mounted) _rememberTags(response);
     return response;
@@ -164,7 +180,14 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
     String? order,
     bool? ascending,
     String? subset,
+    String? cursor,
   }) {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) {
+      return service.getNodelocTopics(
+        node: filterParams.categorySlug,
+        cursor: cursor,
+      );
+    }
     // 如果有筛选条件，使用 getFilteredTopics
     if (filterParams.isNotEmpty) {
       final filterName = _getFilterName(filter);
@@ -274,6 +297,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
     final filterParams = _currentFilterParams();
     if (!silent) {
       resetPagingState();
+      _nextCursor = null;
       state = const AsyncValue.loading();
     }
     try {
@@ -287,6 +311,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
         subset: query.filter == TopicListFilter.newTopics
             ? query.subset.apiValue
             : null,
+        cursor: null,
       );
       if (!ref.mounted ||
           generation != _requestGeneration ||
@@ -299,8 +324,17 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
           moreUrl: response.moreTopicsUrl,
         ),
       );
+      _nextCursor = response.nextCursor;
       state = AsyncValue.data(
-        completePagedRefresh(PagedPage.fromPagination(result)),
+        completePagedRefresh(
+          PagedPage(
+            items: result.items,
+            hasMore: AppConstants.baseUrl.contains('nodeloc.com')
+                ? response.nextCursor != null && response.nextCursor!.isNotEmpty
+                : result.hasMore,
+            advancePage: !AppConstants.baseUrl.contains('nodeloc.com'),
+          ),
+        ),
       );
     } catch (error, stack) {
       if (!ref.mounted || generation != _requestGeneration) return;
@@ -314,6 +348,7 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
 
   /// 返回 null 表示请求已过期；失败向上传递以保留横幅。
   Future<List<int>?> loadBefore(List<int> topicIds) async {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) return [];
     if (topicIds.isEmpty) return [];
     if (state.isLoading || state.value == null) return null;
     final generation = ++_requestGeneration;
@@ -363,6 +398,9 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
         order: order,
         ascending: ascending,
         subset: subset,
+        cursor: AppConstants.baseUrl.contains('nodeloc.com')
+            ? _nextCursor
+            : null,
       );
 
       final currentState = PaginationState(items: currentTopics);
@@ -374,6 +412,15 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
         ),
       );
 
+      if (AppConstants.baseUrl.contains('nodeloc.com')) {
+        _nextCursor = response.nextCursor;
+        return PagedPage(
+          items: paginationResult.items,
+          hasMore:
+              response.nextCursor != null && response.nextCursor!.isNotEmpty,
+          advancePage: false,
+        );
+      }
       return PagedPage.fromPagination(
         paginationResult,
         advancePage: response.topics.isNotEmpty,
@@ -488,7 +535,10 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
       final tracked = tracking[topic.id];
       if (tracked == null) continue;
 
-      final highest = math.max(tracked.highestPostNumber, topic.highestPostNumber);
+      final highest = math.max(
+        tracked.highestPostNumber,
+        topic.highestPostNumber,
+      );
       final trackedLastRead = tracked.lastReadPostNumber;
       final topicLastRead = topic.lastReadPostNumber;
       final lastRead = trackedLastRead == null
@@ -499,7 +549,9 @@ class TopicListNotifier extends AsyncNotifier<List<Topic>>
 
       // 未读数口径对齐服务端 lib/unread.rb:没读过的话题 unread 恒为 0
       // (它走 unseen/NEW 语义,不走未读计数)
-      final newUnread = lastRead == null ? 0 : (highest - lastRead).clamp(0, highest);
+      final newUnread = lastRead == null
+          ? 0
+          : (highest - lastRead).clamp(0, highest);
       // 对齐网页版 updateTopics 的 unseen 回写:读过或已被忽略
       // (dismiss_new 置 isSeen)都不再算新话题
       final newUnseen = lastRead == null && !tracked.isSeen && topic.unseen;

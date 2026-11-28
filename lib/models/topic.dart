@@ -1,5 +1,6 @@
 // 帖子数据模型
 import 'package:flutter/foundation.dart' show listEquals;
+
 import '../l10n/s.dart';
 import '../utils/time_utils.dart';
 import '../utils/url_helper.dart';
@@ -308,8 +309,7 @@ class TopicPoster {
     // 内嵌在 poster 里,没有 user_id,也没有顶层 users 表。列表接口则相反
     // (user_id + 顶层 users)。两种形状都要吃下。
     final embeddedUser = json['user'] as Map<String, dynamic>?;
-    final userId =
-        json['user_id'] as int? ?? embeddedUser?['id'] as int? ?? 0;
+    final userId = json['user_id'] as int? ?? embeddedUser?['id'] as int? ?? 0;
     return TopicPoster(
       userId: userId,
       description: json['description'] as String? ?? '',
@@ -1345,8 +1345,7 @@ class Post {
       postVotingVoteCount: postVotingVoteCount ?? this.postVotingVoteCount,
       postVotingUserVotedDirection: clearPostVotingDirection
           ? null
-          : (postVotingUserVotedDirection ??
-              this.postVotingUserVotedDirection),
+          : (postVotingUserVotedDirection ?? this.postVotingUserVotedDirection),
       postVotingHasVotes: postVotingHasVotes ?? this.postVotingHasVotes,
       postVotingComments: postVotingComments ?? this.postVotingComments,
       postVotingCommentsCount:
@@ -1846,6 +1845,9 @@ class TopicDetail {
   final String slug;
   final int postsCount;
   final PostStream postStream;
+
+  /// NodeLoc v1 detail pagination cursor (`next_after`).
+  final int? nodelocNextAfter;
   final int categoryId;
   final bool closed;
   final bool archived;
@@ -1966,6 +1968,7 @@ class TopicDetail {
     required this.slug,
     required this.postsCount,
     required this.postStream,
+    this.nodelocNextAfter,
     required this.categoryId,
     required this.closed,
     required this.archived,
@@ -2164,6 +2167,7 @@ class TopicDetail {
       slug: json['slug'] as String? ?? '',
       postsCount: json['posts_count'] as int? ?? 0,
       postStream: postStream,
+      nodelocNextAfter: (json['nodeloc_next_after'] as num?)?.toInt(),
       categoryId: json['category_id'] as int? ?? 0,
       closed: json['closed'] as bool? ?? false,
       archived: json['archived'] as bool? ?? false,
@@ -2304,6 +2308,8 @@ class TopicDetail {
     String? slug,
     int? postsCount,
     PostStream? postStream,
+    int? nodelocNextAfter,
+    bool clearNodelocNextAfter = false,
     int? categoryId,
     bool? closed,
     bool? archived,
@@ -2358,6 +2364,9 @@ class TopicDetail {
       slug: slug ?? this.slug,
       postsCount: postsCount ?? this.postsCount,
       postStream: postStream ?? this.postStream,
+      nodelocNextAfter: clearNodelocNextAfter
+          ? null
+          : (nodelocNextAfter ?? this.nodelocNextAfter),
       categoryId: categoryId ?? this.categoryId,
       closed: closed ?? this.closed,
       archived: archived ?? this.archived,
@@ -2590,9 +2599,17 @@ class TopicListResponse {
   final List<Topic> topics;
   final String? moreTopicsUrl;
 
+  /// NodeLoc v1 uses opaque cursors instead of Discourse `more_topics_url`.
+  final String? nextCursor;
+
   final List<Tag> tags;
 
-  TopicListResponse({required this.topics, this.moreTopicsUrl, this.tags = const []});
+  TopicListResponse({
+    required this.topics,
+    this.moreTopicsUrl,
+    this.nextCursor,
+    this.tags = const [],
+  });
 
   factory TopicListResponse.fromJson(Map<String, dynamic> json) {
     // Parse users map
@@ -2646,7 +2663,10 @@ class TopicListResponse {
           )
           .toList(),
       moreTopicsUrl: moreTopicsUrl,
-      tags: (topicList?['tags'] as List? ?? const []).map(Tag.fromJson).toList(),
+      nextCursor: json['next_cursor'] as String?,
+      tags: (topicList?['tags'] as List? ?? const [])
+          .map(Tag.fromJson)
+          .toList(),
     );
   }
 }

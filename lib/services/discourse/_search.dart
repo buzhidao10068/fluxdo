@@ -11,6 +11,9 @@ mixin _SearchMixin on _DiscourseServiceBase {
     int page = 1,
     String? typeFilter,
   }) async {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) {
+      return _NodelocV1Adapter.search(_dio, query, page);
+    }
     final response = await _dio.get(
       '/search.json',
       queryParameters: {

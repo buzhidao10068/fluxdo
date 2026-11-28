@@ -21,7 +21,7 @@ class RequestHeaderInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     // 1. 设置 User-Agent
-    options.headers['User-Agent'] = await AppConstants.getUserAgent();
+    options.headers['User-Agent'] ??= await AppConstants.getUserAgent();
 
     // 2. 注入 Client Hints 请求头（Sec-CH-UA 系列，仅移动端可用）
     final hints = AppConstants.clientHints;

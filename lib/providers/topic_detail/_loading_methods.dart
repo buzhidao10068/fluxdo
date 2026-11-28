@@ -6,6 +6,7 @@ part of '../topic_detail_provider.dart';
 extension LoadingMethods on TopicDetailNotifier {
   /// 加载更早的帖子（向上滚动）
   Future<void> loadPrevious() async {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) return;
     if (_isLoadPreviousFailed) return; // 失败后需手动重试
     if (_isFilteredMode) {
       if (!_hasMoreBefore || state.isLoading || _isLoadingPrevious) return;
@@ -115,6 +116,41 @@ extension LoadingMethods on TopicDetailNotifier {
         final currentPosts = currentDetail.postStream.posts;
         final stream = currentDetail.postStream.stream;
 
+        if (AppConstants.baseUrl.contains('nodeloc.com')) {
+          final after = currentDetail.nodelocNextAfter;
+          if (after == null || currentPosts.isEmpty) {
+            _hasMoreAfter = false;
+            return currentDetail;
+          }
+          final page = await ref
+              .read(discourseServiceProvider)
+              .getNodelocTopicPosts(arg.topicId, after: after);
+          final existingIds = currentPosts.map((post) => post.id).toSet();
+          final addedPosts =
+              page.postStream.posts
+                  .where((post) => !existingIds.contains(post.id))
+                  .toList()
+                ..sort((a, b) => a.postNumber.compareTo(b.postNumber));
+          final nextAfter = page.nodelocNextAfter;
+          final progressed =
+              addedPosts.isNotEmpty && nextAfter != null && nextAfter != after;
+          final mergedPosts = [...currentPosts, ...addedPosts];
+          final mergedStream = [...stream];
+          for (final post in addedPosts) {
+            if (!mergedStream.contains(post.id)) mergedStream.add(post.id);
+          }
+          _hasMoreAfter = progressed;
+          return currentDetail.copyWith(
+            postStream: PostStream(
+              posts: mergedPosts,
+              stream: mergedStream,
+              gaps: currentDetail.postStream.gaps,
+            ),
+            nodelocNextAfter: progressed ? nextAfter : null,
+            clearNodelocNextAfter: !progressed,
+          );
+        }
+
         if (currentPosts.isEmpty) {
           _hasMoreAfter = false;
           return currentDetail;
@@ -158,15 +194,21 @@ extension LoadingMethods on TopicDetailNotifier {
         final newLastIndex = mergedStream.indexOf(newLastId);
         _hasMoreAfter = newLastIndex < mergedStream.length - 1;
 
-        return _withSuggestedCache(currentDetail.copyWith(
-          postStream: PostStream(posts: mergedPosts, stream: mergedStream, gaps: currentDetail.postStream.gaps),
-          suggestedTopics: newPostStream.suggestedTopics.isNotEmpty
-              ? newPostStream.suggestedTopics
-              : null,
-          relatedTopics: newPostStream.relatedTopics.isNotEmpty
-              ? newPostStream.relatedTopics
-              : null,
-        ));
+        return _withSuggestedCache(
+          currentDetail.copyWith(
+            postStream: PostStream(
+              posts: mergedPosts,
+              stream: mergedStream,
+              gaps: currentDetail.postStream.gaps,
+            ),
+            suggestedTopics: newPostStream.suggestedTopics.isNotEmpty
+                ? newPostStream.suggestedTopics
+                : null,
+            relatedTopics: newPostStream.relatedTopics.isNotEmpty
+                ? newPostStream.relatedTopics
+                : null,
+          ),
+        );
       });
       if (!ref.mounted) return;
       if (result.hasError) {
@@ -190,6 +232,7 @@ extension LoadingMethods on TopicDetailNotifier {
   /// 对齐 Discourse triggerNewPostsInStream：不在底部时只更新 stream，
   /// 在底部时批量加载帖子内容
   void onNewPostCreated(int postId) {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) return;
     if (state.isLoading) return;
     if (_isFilteredMode) return;
 
@@ -218,20 +261,23 @@ extension LoadingMethods on TopicDetailNotifier {
     } else {
       // 未到底部:只把 id 记入 stream,内容等用户滚到底由 loadMore 拉
       final newStream = [...currentStream, postId];
-      state = AsyncValue.data(currentDetail.copyWith(
-        postsCount: currentDetail.postsCount + 1,
-        postStream: PostStream(
-          posts: currentDetail.postStream.posts,
-          stream: newStream,
-          gaps: currentDetail.postStream.gaps,
+      state = AsyncValue.data(
+        currentDetail.copyWith(
+          postsCount: currentDetail.postsCount + 1,
+          postStream: PostStream(
+            posts: currentDetail.postStream.posts,
+            stream: newStream,
+            gaps: currentDetail.postStream.gaps,
+          ),
         ),
-      ));
+      );
       _updateBoundaryState(currentDetail.postStream.posts, newStream);
     }
   }
 
   /// 批量加载待处理的新帖子（对齐 Discourse triggerNewPostsInStream）
   Future<void> _loadPendingNewPosts() async {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) return;
     if (_isLoadingNewPosts) return;
     if (_pendingNewPostIds.isEmpty) return;
 
@@ -289,13 +335,15 @@ extension LoadingMethods on TopicDetailNotifier {
       // 待审块)时属于"锚上方高度变化",武装哨兵做同帧补偿,避免被推跳
       AnchorGuardSliver.arm();
 
-      state = AsyncValue.data(currentDetail.copyWith(
-        postStream: PostStream(
-          posts: mergedPosts,
-          stream: mergedStream,
-          gaps: currentDetail.postStream.gaps,
+      state = AsyncValue.data(
+        currentDetail.copyWith(
+          postStream: PostStream(
+            posts: mergedPosts,
+            stream: mergedStream,
+            gaps: currentDetail.postStream.gaps,
+          ),
         ),
-      ));
+      );
     } catch (e) {
       // 失败时将 post IDs 放回队列,退避后由 finally 重试(无退避会在
       // 断网时立即重试打转)
@@ -331,7 +379,11 @@ extension LoadingMethods on TopicDetailNotifier {
         filterTopLevelReplies: _filterTopLevelReplies,
       );
 
-      _updateBoundaryState(detail.postStream.posts, detail.postStream.stream);
+      _updateBoundaryState(
+        detail.postStream.posts,
+        detail.postStream.stream,
+        nodelocNextAfter: detail.nodelocNextAfter,
+      );
 
       return _withSuggestedCache(detail);
     });
@@ -357,7 +409,11 @@ extension LoadingMethods on TopicDetailNotifier {
         usernameFilters: _usernameFilter,
       );
 
-      _updateBoundaryState(detail.postStream.posts, detail.postStream.stream);
+      _updateBoundaryState(
+        detail.postStream.posts,
+        detail.postStream.stream,
+        nodelocNextAfter: detail.nodelocNextAfter,
+      );
 
       return _withSuggestedCache(detail);
     });

@@ -4,6 +4,9 @@ part of 'discourse_service.dart';
 mixin _CategoriesMixin on _DiscourseServiceBase {
   /// 获取站点信息（包含所有分类）
   Future<List<Category>> getCategories() async {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) {
+      return _NodelocV1Adapter.nodes(_dio);
+    }
     final preloaded = PreloadedDataService();
     final preloadedCategories = await preloaded.getCategories();
     if (preloadedCategories != null && preloadedCategories.isNotEmpty) {
