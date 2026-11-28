@@ -1,6 +1,6 @@
 import 'package:extended_image_lite/extended_image_lite.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 void main() {
   testWidgets('翻页间距只出现在两张图之间，旋转后当前图仍居中', (tester) async {
