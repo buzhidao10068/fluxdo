@@ -5,7 +5,6 @@ import 'package:fluxdo/l10n/s.dart';
 import 'package:fluxdo/models/category.dart';
 import 'package:fluxdo/models/topic.dart';
 import 'package:fluxdo/models/user.dart';
-import 'package:fluxdo/modules/mini_apps/mini_app_interaction.dart';
 import 'package:fluxdo/pages/topics_page.dart';
 import 'package:fluxdo/providers/category_provider.dart';
 import 'package:fluxdo/providers/core_providers.dart';
@@ -94,7 +93,6 @@ void main() {
           (ref) => const AsyncData(<int, Category>{}),
         ),
         visibleCategoryIdsProvider.overrideWith((ref) => <int>{}),
-        miniAppPullEnabledProvider.overrideWithValue(false),
       ],
     );
     addTearDown(container.dispose);
