@@ -101,6 +101,8 @@ abstract class _DiscourseServiceBase {
 
   String? get _tToken;
   set _tToken(String? value);
+  String? get _nodelocApiToken;
+  set _nodelocApiToken(String? value);
   String? get _username;
   set _username(String? value);
   bool get _credentialsLoaded;
@@ -134,6 +136,11 @@ abstract class _DiscourseServiceBase {
     String identifier, {
     int? requestGeneration,
   });
+  Future<void> finalizeNodelocLoginSuccess(
+    Map<String, dynamic> userData, {
+    required String token,
+    required int requestGeneration,
+  });
 }
 
 /// Linux.do API 服务
@@ -162,6 +169,7 @@ class DiscourseService extends _DiscourseServiceBase
         _ChatMixin {
   static const String baseUrl = AppConstants.baseUrl;
   static const String _usernameKey = 'linux_do_username';
+  static const String _nodelocTokenKey = 'nodeloc_api_token';
   static const _summaryCacheDuration = Duration(minutes: 5);
 
   @override
@@ -177,6 +185,8 @@ class DiscourseService extends _DiscourseServiceBase
 
   @override
   String? _tToken;
+  @override
+  String? _nodelocApiToken;
   @override
   String? _username;
   @override
@@ -221,7 +231,9 @@ class DiscourseService extends _DiscourseServiceBase
   Dio get dio => _dio;
 
   @override
-  bool get isAuthenticated => _tToken != null && _tToken!.isNotEmpty;
+  bool get isAuthenticated =>
+      (_nodelocApiToken != null && _nodelocApiToken!.isNotEmpty) ||
+      (_tToken != null && _tToken!.isNotEmpty);
 
   DiscourseService._internal()
     : _dio = DiscourseDio.create(
@@ -273,5 +285,6 @@ class DiscourseService extends _DiscourseServiceBase
   Future<void> _loadStoredCredentials() async {
     _tToken = await _cookieJar.getTToken();
     _username = await _storage.read(key: _usernameKey);
+    _nodelocApiToken = await _storage.read(key: _nodelocTokenKey);
   }
 }

@@ -125,9 +125,9 @@ mixin _AuthMixin on _DiscourseServiceBase {
         requestOptions.headers[HttpHeaders.cookieHeader]?.toString() ??
         requestOptions.headers['Cookie']?.toString() ??
         '';
-    return RegExp(
-      r'(?:^|;\s*)_t=([^;]*)',
-    ).firstMatch(sentCookieHeader)?.group(1);
+    return RegExp(r'(?:^|;\s*)_t=([^;]*)')
+        .firstMatch(sentCookieHeader)
+        ?.group(1);
   }
 
   Map<String, dynamic> _sentTDiagnostics(RequestOptions requestOptions) {
@@ -935,6 +935,16 @@ mixin _AuthMixin on _DiscourseServiceBase {
             _credentialsLoaded = true;
           }
 
+          final nodelocApiRequest =
+              options.uri.host == Uri.parse(AppConstants.baseUrl).host &&
+              options.uri.path.startsWith('/api/v1/');
+          final skipCookieAuth = options.extra['skipCookieAuth'] == true;
+          if (nodelocApiRequest &&
+              _nodelocApiToken != null &&
+              !skipCookieAuth) {
+            options.headers['Authorization'] = 'Bearer $_nodelocApiToken';
+          }
+
           final sessionState = await _readSessionCookieState();
           final liveToken = sessionState.tToken;
           if (liveToken != _tToken) {
@@ -991,8 +1001,7 @@ mixin _AuthMixin on _DiscourseServiceBase {
           handler.next(options);
         },
         onResponse: (response, handler) async {
-          final skipAuthCheck =
-              response.requestOptions.spec.skipAuthCheck;
+          final skipAuthCheck = response.requestOptions.spec.skipAuthCheck;
 
           final loggedOut = response.headers.value('discourse-logged-out');
           if (!skipAuthCheck &&
@@ -1042,8 +1051,7 @@ mixin _AuthMixin on _DiscourseServiceBase {
           handler.next(response);
         },
         onError: (error, handler) async {
-          final skipAuthCheck =
-              error.requestOptions.spec.skipAuthCheck;
+          final skipAuthCheck = error.requestOptions.spec.skipAuthCheck;
           final data = error.response?.data;
           debugPrint('[DIO] Error: ${error.response?.statusCode}');
 
@@ -1499,6 +1507,38 @@ mixin _AuthMixin on _DiscourseServiceBase {
   /// 避免本地有 cookie 但服务端已撤销 session 的"假在线"状态。
   /// 网络异常时保守返回 true（保留本地状态）。
   Future<bool> isLoggedIn() async {
+    final apiToken =
+        _nodelocApiToken ??
+        await _storage.read(key: DiscourseService._nodelocTokenKey);
+    if (apiToken != null && apiToken.isNotEmpty) {
+      _nodelocApiToken = apiToken;
+      try {
+        final response = await _dio.get<Map<String, dynamic>>(
+          '/api/v1/me',
+          options: Options(
+            headers: {'Authorization': 'Bearer $apiToken'},
+            extra: const {
+              'skipAuthCheck': true,
+              'skipCsrf': true,
+              'skipCookieAuth': true,
+            },
+          ),
+        );
+        final user = response.data?['user'];
+        if (user is Map && user['username'] is String) {
+          _username = user['username'] as String;
+          return true;
+        }
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        if (status != 401 && status != 403) return true;
+      }
+      await _storage.delete(key: DiscourseService._nodelocTokenKey);
+      _nodelocApiToken = null;
+      _username = null;
+      return false;
+    }
+
     final tToken = await _cookieJar.getTToken();
     if (tToken == null || tToken.isEmpty) return false;
 
@@ -1584,6 +1624,72 @@ mixin _AuthMixin on _DiscourseServiceBase {
     _credentialsLoaded = false;
   }
 
+  Future<void> setNodelocApiToken(String token, String username) async {
+    _nodelocApiToken = token;
+    _username = username;
+    _tToken = null;
+    _credentialsLoaded = true;
+    await _storage.write(key: DiscourseService._nodelocTokenKey, value: token);
+    await saveUsername(username);
+  }
+
+  Future<String?> getNodelocTrustToken() =>
+      _storage.read(key: 'nodeloc_trust_token');
+
+  Future<void> saveNodelocTrustToken(String token) =>
+      _storage.write(key: 'nodeloc_trust_token', value: token);
+
+  Future<void> saveNodelocPkce(String verifier) async {
+    await _storage.write(key: 'nodeloc_pkce_verifier', value: verifier);
+    await _storage.write(
+      key: 'nodeloc_pkce_started_at',
+      value: DateTime.now().millisecondsSinceEpoch.toString(),
+    );
+  }
+
+  Future<(String?, DateTime?)> takeNodelocPkce() async {
+    final verifier = await _storage.read(key: 'nodeloc_pkce_verifier');
+    final startedAt = int.tryParse(
+      await _storage.read(key: 'nodeloc_pkce_started_at') ?? '',
+    );
+    await _storage.delete(key: 'nodeloc_pkce_verifier');
+    await _storage.delete(key: 'nodeloc_pkce_started_at');
+    return (
+      verifier,
+      startedAt == null ? null : DateTime.fromMillisecondsSinceEpoch(startedAt),
+    );
+  }
+
+  @override
+  Future<void> finalizeNodelocLoginSuccess(
+    Map<String, dynamic> userData, {
+    required String token,
+    required int requestGeneration,
+  }) async {
+    if (!AuthSession().isValid(requestGeneration)) {
+      throw StateError('登录流程已过期，请重新登录');
+    }
+    final username = userData['username']?.toString();
+    if (username == null || username.isEmpty) {
+      throw StateError('登录响应缺少用户名');
+    }
+    final loginGeneration = AuthSession().advance();
+    await setNodelocApiToken(token, username);
+    if (!AuthSession().isValid(loginGeneration)) {
+      throw StateError('登录流程已过期，请重新登录');
+    }
+    currentUserNotifier.value = User.fromJson(userData);
+    _authStateController.add(null);
+    PreloadedDataService().reset();
+    try {
+      await PreloadedDataService().refresh().timeout(
+        const Duration(seconds: 8),
+      );
+    } catch (error) {
+      debugPrint('[NodeLocLogin] preload refresh failed: $error');
+    }
+  }
+
   /// 登录成功后通知监听者（应在预加载数据就绪后调用）
   /// 会话写入由显式边界同步统一处理。
   void onLoginSuccess(String tToken, {bool forceBrowserSessionSync = true}) {
@@ -1615,7 +1721,25 @@ mixin _AuthMixin on _DiscourseServiceBase {
 
   /// 登出的服务端调用:撤销自愈凭证 + 删除会话。
   Future<void> _performLogoutApiCalls() async {
-    // 显式登出:自愈凭证一并撤销,防止之后被自愈机制"复活"会话
+    if (_nodelocApiToken != null && _nodelocApiToken!.isNotEmpty) {
+      try {
+        await _dio.post<void>(
+          '/api/v1/auth/logout',
+          options: Options(
+            headers: {'Authorization': 'Bearer $_nodelocApiToken'},
+            extra: const {
+              'skipAuthCheck': true,
+              'skipCsrf': true,
+              'skipCookieAuth': true,
+            },
+          ),
+        );
+      } catch (error) {
+        debugPrint('[DiscourseService] NodeLoc logout API failed: $error');
+      }
+      return;
+    }
+    // 显式登出:自愈凭证一并撤销,防止之后被自愈机制“复活”会话
     await UserApiKeyService().revokeAndClear(_dio);
 
     final usernameForLogout =
@@ -1681,11 +1805,13 @@ mixin _AuthMixin on _DiscourseServiceBase {
     try {
       _clearPreviousTTokenFallback();
       _tToken = null;
+      _nodelocApiToken = null;
       _username = null;
       _cachedUserSummary = null;
       _cachedUserSummaryUsername = null;
       _userSummaryCacheTime = null;
       await _storage.delete(key: DiscourseService._usernameKey);
+      await _storage.delete(key: DiscourseService._nodelocTokenKey);
       _credentialsLoaded = false;
       // bootstrap 成功态是「进程 × 登录会话」级(浏览器语义:每页面加载一次),
       // 换账号 = 新浏览器会话,这里复位让下一个会话重新跑一次。

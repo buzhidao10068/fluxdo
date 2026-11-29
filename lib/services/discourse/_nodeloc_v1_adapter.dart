@@ -15,6 +15,8 @@ class _NodelocV1Adapter {
     final t = _map(raw);
     final id = _int(t['id']);
     final author = t['author'] as String? ?? '';
+    final authorId = _int(t['author_id']);
+    final authorAvatar = t['author_avatar'] as String? ?? '';
     final node = t['node_slug'] as String? ?? '';
     final replyCount = _int(t['reply_count']);
     return {
@@ -30,6 +32,20 @@ class _NodelocV1Adapter {
       'created_at': t['created_at'],
       'last_posted_at': t['last_posted_at'] ?? t['created_at'],
       'last_poster_username': author,
+      'posters': author.isEmpty
+          ? const []
+          : [
+              {
+                'user_id': authorId,
+                'description': 'Original Poster',
+                'extras': '',
+                'user': {
+                  'id': authorId,
+                  'username': author,
+                  'avatar_template': authorAvatar,
+                },
+              },
+            ],
       'category_id': node,
       'pinned': t['pinned'] ?? false,
       'closed': t['closed'] ?? false,

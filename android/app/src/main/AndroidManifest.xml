@@ -142,9 +142,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="fluxdo" />
-                <!-- 浏览器授权登录回调:discourse://auth_redirect 为
-                     Discourse 站点 allowed_user_api_auth_redirects 默认白名单,
-                     无需站方加白(DiscourseHub 同款流程) -->
+                <!-- NodeLoc 原生授权 PKCE 回调。 -->
+                <data android:scheme="nodeloc" android:host="auth" />
+                <!-- 保留旧 User API Key 回调兼容。 -->
                 <data android:scheme="discourse" />
             </intent-filter>
         </activity>

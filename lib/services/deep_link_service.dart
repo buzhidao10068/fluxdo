@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+
 import '../pages/topic_detail_page/topic_detail_page.dart';
 import '../pages/user_profile_page.dart';
 import '../pages/webview_login_page.dart';
@@ -102,7 +104,8 @@ class DeepLinkService {
 
     // 浏览器授权登录回调:discourse://auth_redirect?payload=...
     // (discourse:// 是站点 auth_redirect 默认白名单 scheme,App 已注册)
-    if (UserApiKeyService().isAuthRedirect(uri)) {
+    if ((uri.scheme == 'nodeloc' && uri.host == 'auth') ||
+        UserApiKeyService().isAuthRedirect(uri)) {
       UserApiKeyLoginFlow.instance.handleCallback(uri);
       return;
     }
@@ -262,6 +265,7 @@ class DeepLinkService {
   static bool _canHandleUri(Uri uri) {
     if (uri.scheme == 'fluxdo') return true;
     // 浏览器授权登录回调(仅 auth_redirect,不接管其他 discourse:// 链接)
+    if (uri.scheme == 'nodeloc' && uri.host == 'auth') return true;
     if (uri.scheme == 'discourse' && uri.host == 'auth_redirect') return true;
     if (uri.scheme != 'http' && uri.scheme != 'https') return false;
     return _isSiteHost(uri.host);

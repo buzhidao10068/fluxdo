@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import 'dart:io';
+
 import '../../../constants.dart';
 import '../../log/log_writer.dart';
 import '../../user_presence_service.dart';
@@ -22,6 +24,14 @@ class RequestHeaderInterceptor extends Interceptor {
   ) async {
     // 1. 设置 User-Agent
     options.headers['User-Agent'] ??= await AppConstants.getUserAgent();
+
+    final isNodelocApiRequest =
+        AppConstants.siteRootDomain.toLowerCase() == 'nodeloc.com' &&
+        options.uri.host == Uri.parse(AppConstants.baseUrl).host &&
+        options.uri.path.startsWith('/api/v1/');
+    if (isNodelocApiRequest && Platform.isAndroid) {
+      options.headers['User-Agent'] = await AppConstants.nodelocApiUserAgent;
+    }
 
     // 2. 注入 Client Hints 请求头（Sec-CH-UA 系列，仅移动端可用）
     final hints = AppConstants.clientHints;

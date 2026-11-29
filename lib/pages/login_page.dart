@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import 'package:app_icons/app_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 
 import '../constants.dart';
 import '../l10n/s.dart';
@@ -13,6 +15,7 @@ import '../utils/blur_config.dart';
 import '../widgets/auth/webview_login_dialog.dart';
 import '../widgets/auth/login_form.dart';
 import '../widgets/auth/two_factor_dialog.dart';
+import '../widgets/auth/nodeloc_captcha_dialog.dart';
 import '../widgets/common/ambient_background.dart';
 import '../widgets/common/floating_logo.dart';
 
@@ -149,6 +152,15 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
   }) async {
     final service = DiscourseService();
     final requestGeneration = AuthSession().generation;
+    if (AppConstants.siteRootDomain.toLowerCase().endsWith('nodeloc.com')) {
+      return _handleNodelocSubmit(
+        service: service,
+        requestGeneration: requestGeneration,
+        identifier: identifier,
+        password: password,
+        rememberCredentials: rememberCredentials,
+      );
+    }
     final loginConfig = AppConstants.siteCustomization.login;
     // 无盾站点无需 cf_clearance；真实挑战由登录对话框按响应信号处理。
     final prefs = await SharedPreferences.getInstance();
@@ -220,6 +232,203 @@ class _LoginPageState extends State<LoginPage> with TickerProviderStateMixin {
       ),
     );
     return false;
+  }
+
+  Future<bool> _handleNodelocSubmit({
+    required DiscourseService service,
+    required int requestGeneration,
+    required String identifier,
+    required String password,
+    required bool rememberCredentials,
+    String? secondFactorCode,
+    String? captchaToken,
+    bool captchaRetried = false,
+  }) async {
+    try {
+      if (captchaToken == null) {
+        final config = await _loadNodelocCaptchaConfig(service);
+        final actions = config['actions'];
+        final enabled =
+            config['enabled'] == true &&
+            actions is Map &&
+            actions['login'] == true;
+        final mode = config['login_mode']?.toString() ?? 'always';
+        if (enabled && mode != 'after_failures') {
+          final provider = config['provider']?.toString() ?? '';
+          final siteKey = config['site_key']?.toString() ?? '';
+          final script = config['script']?.toString() ?? '';
+          if (provider != 'hcaptcha' || siteKey.isEmpty || script.isEmpty) {
+            ToastService.showError('暂不支持服务器配置的验证码类型');
+            return false;
+          }
+          if (!mounted) return false;
+          captchaToken = await showNodelocCaptchaDialog(
+            context,
+            siteKey: siteKey,
+            scriptUrl: script,
+          );
+          if (captchaToken == null || !mounted) return false;
+        }
+      }
+      final savedTrustToken = await service.getNodelocTrustToken();
+      final response = await service.dio.post<Map<String, dynamic>>(
+        '/api/v1/auth/login',
+        data: {
+          'login': identifier.trim(),
+          'password': password,
+          'device': await _nodelocDeviceName(),
+          'trust_device': secondFactorCode != null,
+          'code': ?secondFactorCode,
+          'captcha': ?captchaToken,
+        },
+        options: Options(
+          headers: savedTrustToken == null
+              ? null
+              : {'X-Nodeloc-Trust': savedTrustToken},
+          extra: const {
+            'skipCsrf': true,
+            'skipAuthCheck': true,
+            'skipCookieAuth': true,
+          },
+        ),
+      );
+      final data = response.data;
+      final token = data?['token']?.toString();
+      final user = data?['user'];
+      if (token == null || token.isEmpty || user is! Map<String, dynamic>) {
+        ToastService.showError('登录响应缺少用户或令牌');
+        return false;
+      }
+      final trustToken = data?['trust_token']?.toString();
+      if (trustToken != null && trustToken.isNotEmpty) {
+        await service.saveNodelocTrustToken(trustToken);
+      }
+      await service.finalizeNodelocLoginSuccess(
+        user,
+        token: token,
+        requestGeneration: requestGeneration,
+      );
+      if (rememberCredentials) {
+        await CredentialStoreService().save(identifier, password);
+      }
+      if (!mounted) return true;
+      ToastService.showSuccess(S.current.webviewLogin_loginSuccess);
+      Navigator.of(context).pop(true);
+      return true;
+    } on DioException catch (error) {
+      final body = error.response?.data;
+      final envelope = body is Map ? body['error'] : null;
+      final errorData = envelope is Map ? envelope : null;
+      final type = body is Map
+          ? body['type'] ??
+                body['error_type'] ??
+                (errorData?['type'] ?? errorData?['code'])
+          : null;
+      if ((type == 'captcha_required' || type == 'captcha_invalid') &&
+          !captchaRetried &&
+          mounted) {
+        if (!mounted) return false;
+        final config = await _loadNodelocCaptchaConfig(service);
+        final actions = config['actions'];
+        final enabled =
+            config['enabled'] == true &&
+            actions is Map &&
+            actions['login'] == true;
+        final provider = config['provider']?.toString() ?? '';
+        final siteKey = config['site_key']?.toString() ?? '';
+        final script = config['script']?.toString() ?? '';
+        if (!enabled ||
+            provider != 'hcaptcha' ||
+            siteKey.isEmpty ||
+            script.isEmpty) {
+          ToastService.showError('登录需要验证码，但服务器配置无法使用');
+          return false;
+        }
+        if (!mounted) return false;
+        final refreshedCaptcha = await showNodelocCaptchaDialog(
+          context,
+          siteKey: siteKey,
+          scriptUrl: script,
+        );
+        if (refreshedCaptcha == null || !mounted) return false;
+        return _handleNodelocSubmit(
+          service: service,
+          requestGeneration: requestGeneration,
+          identifier: identifier,
+          password: password,
+          rememberCredentials: rememberCredentials,
+          secondFactorCode: secondFactorCode,
+          captchaToken: refreshedCaptcha,
+          captchaRetried: true,
+        );
+      }
+      if (type == 'second_factor_required' &&
+          secondFactorCode == null &&
+          mounted) {
+        final result = await showTwoFactorDialog(
+          context,
+          hint: '请输入身份验证器中的 6 位验证码',
+        );
+        if (result?.action == TwoFactorAction.submitCode &&
+            result?.code != null) {
+          return _handleNodelocSubmit(
+            service: service,
+            requestGeneration: requestGeneration,
+            identifier: identifier,
+            password: password,
+            rememberCredentials: rememberCredentials,
+            secondFactorCode: result!.code,
+          );
+        }
+        return false;
+      }
+      final message = body is Map
+          ? (errorData?['message']?.toString() ??
+                body['message']?.toString() ??
+                (envelope is String ? envelope : null))
+          : null;
+      ToastService.showError(
+        message ??
+            'NodeLoc 登录失败 (HTTP ${error.response?.statusCode ?? '网络错误'})',
+      );
+      return false;
+    } catch (error) {
+      ToastService.showError('NodeLoc 登录失败: $error');
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _loadNodelocCaptchaConfig(
+    DiscourseService service,
+  ) async {
+    try {
+      final response = await service.dio.get<Map<String, dynamic>>(
+        '/api/v1/auth/captcha',
+        options: Options(
+          extra: const {
+            'skipCsrf': true,
+            'skipAuthCheck': true,
+            'skipCookieAuth': true,
+          },
+        ),
+      );
+      return response.data ?? const <String, dynamic>{};
+    } on DioException catch (error) {
+      debugPrint(
+        '[NodelocAuth] Captcha configuration unavailable: '
+        '${error.response?.statusCode ?? error.type.name}',
+      );
+      return const <String, dynamic>{};
+    }
+  }
+
+  Future<String> _nodelocDeviceName() async {
+    try {
+      final info = await DeviceInfoPlugin().androidInfo;
+      final name = '${info.manufacturer} ${info.model}'.trim();
+      if (name.isNotEmpty) return name;
+    } catch (_) {}
+    return 'Android';
   }
 
   void _showFailureToast(LoginFailure f) {

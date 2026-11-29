@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:ua_client_hints/ua_client_hints.dart';
+
 import 'config/site_customization.dart';
 import 'config/sites/nodeloc.dart';
 import 'services/windows_webview_environment_service.dart';
@@ -21,13 +25,16 @@ class AppConstants {
   static String? _cachedUserAgent;
   static final Completer<String> _uaCompleter = Completer<String>();
   static bool _uaInitialized = false;
+  static Future<String>? _nodelocApiUserAgentFuture;
 
   /// macOS Safari 真实版本号（从 /Applications/Safari.app 读取），
   /// 用于补齐 WKWebView 默认 UA 缺失的 `Version/x.y`。
   static String? _cachedMacSafariVersion;
 
   /// 与原生层通信的系统信息 channel（目前只有 macOS 用到）
-  static const MethodChannel _systemInfoChannel = MethodChannel('com.fluxdo/system_info');
+  static const MethodChannel _systemInfoChannel = MethodChannel(
+    'com.fluxdo/system_info',
+  );
 
   /// 缓存的 Client Hints 请求头（仅移动端可用）
   static Map<String, String>? _cachedClientHints;
@@ -113,9 +120,7 @@ class AppConstants {
             );
             completer.complete(result?.toString());
           } catch (e) {
-            debugPrint(
-              '[AppConstants] 读取 WebView navigator.userAgent 失败: $e',
-            );
+            debugPrint('[AppConstants] 读取 WebView navigator.userAgent 失败: $e');
             completer.complete(null);
           }
         },
@@ -193,9 +198,8 @@ class AppConstants {
       // 不跟 iOS 的补丁号（iOS 18_3_2 → Version/18.3）
 
       // 提取 iOS 主版本号和次版本号（仅取前两段）
-      final versionMatch = RegExp(
-        r'CPU (?:iPhone )?OS (\d+)[_\.](\d+)',
-      ).firstMatch(sanitized);
+      final versionMatch = RegExp(r'CPU (?:iPhone )?OS (\d+)[_\.](\d+)')
+          .firstMatch(sanitized);
       final version = versionMatch != null
           ? '${versionMatch.group(1)}.${versionMatch.group(2)}'
           : '18.0';
@@ -220,7 +224,8 @@ class AppConstants {
       sanitized = sanitized.replaceAll(RegExp(r'\s*Electron/[\d.]+'), '');
       if (!sanitized.contains('Safari/')) {
         // 从原始 UA 抓 AppleWebKit 版本号，真 Safari 里 Safari/<num> 永远等于 AppleWebKit/<num>
-        final webKitMatch = RegExp(r'AppleWebKit/([^\s]+)').firstMatch(sanitized);
+        final webKitMatch = RegExp(r'AppleWebKit/([^\s]+)')
+            .firstMatch(sanitized);
         final webKitVersion = webKitMatch?.group(1) ?? '605.1.15';
         final safariVersion = _cachedMacSafariVersion ?? '18.5';
         sanitized = '$sanitized Version/$safariVersion Safari/$webKitVersion';
@@ -235,7 +240,9 @@ class AppConstants {
   /// 读不到时返回 null，由 sanitize / fallback 处使用保守默认值。
   static Future<String?> _readMacSafariVersion() async {
     try {
-      final version = await _systemInfoChannel.invokeMethod<String>('getSafariVersion');
+      final version = await _systemInfoChannel.invokeMethod<String>(
+        'getSafariVersion',
+      );
       if (version == null || version.isEmpty) return null;
       debugPrint('[AppConstants] macOS Safari version: $version');
       return version;
@@ -254,6 +261,19 @@ class AppConstants {
 
   /// 同步获取 User-Agent（需确保已初始化，否则返回默认值）
   static String get userAgent => _cachedUserAgent ?? _buildDefaultUserAgent();
+
+  static Future<String> get nodelocApiUserAgent =>
+      _nodelocApiUserAgentFuture ??= _buildNodelocApiUserAgent();
+
+  static Future<String> _buildNodelocApiUserAgent() async {
+    final packageInfo = await PackageInfo.fromPlatform();
+    if (!Platform.isAndroid) {
+      return userAgent;
+    }
+    final androidInfo = await DeviceInfoPlugin().androidInfo;
+    return 'NodeLoc/${packageInfo.version} '
+        '(Android ${androidInfo.version.release}; ${packageInfo.buildNumber})';
+  }
 
   /// WebView 内核层面的 UA 覆写。
   ///
