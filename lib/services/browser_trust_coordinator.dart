@@ -165,6 +165,12 @@ class BrowserTrustCoordinator {
   /// 确保预加载完成。可信时走 native Dio；不可信时只在启动期临时 WebView 中
   /// 加载一次首页并复用 HTML hydrate。
   Future<void> ensurePreloaded({String reason = 'unknown'}) {
+    if (AppConstants.baseUrl.contains('nodeloc.com')) {
+      _lastPreloadPath = BrowserTrustPreloadPath.native;
+      _log('skip Discourse homepage preload for NodeLoc API v2 reason=$reason');
+      return Future.value();
+    }
+
     if (_preload.isLoaded) return Future.value();
 
     final active = _activePreload;
