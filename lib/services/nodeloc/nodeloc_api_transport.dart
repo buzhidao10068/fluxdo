@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import 'nodeloc_api_exception.dart';
+import 'nodeloc_session.dart';
+import 'nodeloc_site_config.dart';
 
 /// 仅负责 NodeLoc API v1 的 HTTP 与 JSON 协议，不包含站点状态或分页策略。
 ///
@@ -11,10 +13,12 @@ import 'nodeloc_api_exception.dart';
 /// Cookie、CSRF 或 Cloudflare 业务拦截器，也不能自动重放非幂等请求。
 class NodeLocApiTransport {
   NodeLocApiTransport({
-    required String apiBaseUrl,
     required String acceptLanguage,
+    String? apiBaseUrl,
+    NodeLocSession? session,
     HttpClientAdapter? adapter,
-  }) : _baseUri = _parseBaseUri(apiBaseUrl),
+  }) : _session = session,
+       _site = _siteFor(apiBaseUrl, session),
        _dio = Dio(
          BaseOptions(
            connectTimeout: const Duration(seconds: 30),
@@ -31,10 +35,57 @@ class NodeLocApiTransport {
          ),
        ) {
     if (adapter != null) _dio.httpClientAdapter = adapter;
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          try {
+            final scope = options.extra[_scopeExtraKey] as NodeLocSessionScope?;
+            if (!_site.isApiUri(options.uri)) {
+              throw ArgumentError('最终请求 URI 不在配置的 NodeLoc API 下');
+            }
+            if (options.headers.keys.any(_isRestrictedHeader)) {
+              throw ArgumentError('调用方不能设置凭据或 Host 请求头');
+            }
+            final authorization = scope == null
+                ? null
+                : _session!.apiAuthorization(options.uri, scope);
+            if (authorization != null) {
+              options.headers[HttpHeaders.authorizationHeader] = authorization;
+            }
+            handler.next(options);
+          } catch (error, stackTrace) {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.unknown,
+                error: error,
+                stackTrace: stackTrace,
+              ),
+            );
+          }
+        },
+      ),
+    );
   }
 
-  final Uri _baseUri;
+  static const _scopeExtraKey = 'nodeloc.session.scope';
+
+  final NodeLocSession? _session;
+  final NodeLocSiteConfig _site;
   final Dio _dio;
+
+  NodeLocSession? get session => _session;
+
+  static NodeLocSiteConfig _siteFor(
+    String? apiBaseUrl,
+    NodeLocSession? session,
+  ) {
+    if (session != null && apiBaseUrl == null) return session.site;
+    if (session == null && apiBaseUrl != null) {
+      return NodeLocSiteConfig.fromApiBaseUrl(apiBaseUrl);
+    }
+    throw ArgumentError('必须恰好提供 apiBaseUrl 或 session');
+  }
 
   /// 执行 JSON 请求。成功的 204 返回 null，其他成功状态要求 JSON。
   Future<Object?> requestJson(
@@ -48,12 +99,14 @@ class NodeLocApiTransport {
     Duration? sendTimeout,
     Duration? receiveTimeout,
     void Function(int sent, int total)? onSendProgress,
+    NodeLocSessionScope? scope,
   }) async => _send(
     method,
     path,
     queryParameters: queryParameters,
     data: body == null ? null : jsonEncode(body),
     headers: headers,
+    scope: scope,
     contentType: body == null ? null : Headers.jsonContentType,
     cancelToken: cancelToken,
     connectTimeout: connectTimeout,
@@ -74,12 +127,14 @@ class NodeLocApiTransport {
     Duration? sendTimeout,
     Duration? receiveTimeout,
     void Function(int sent, int total)? onSendProgress,
+    NodeLocSessionScope? scope,
   }) => _send(
     method,
     path,
     queryParameters: queryParameters,
     data: formData,
     headers: headers,
+    scope: scope,
     cancelToken: cancelToken,
     connectTimeout: connectTimeout,
     sendTimeout: sendTimeout,
@@ -93,6 +148,7 @@ class NodeLocApiTransport {
     Map<String, dynamic>? queryParameters,
     Object? data,
     Map<String, dynamic>? headers,
+    NodeLocSessionScope? scope,
     String? contentType,
     CancelToken? cancelToken,
     Duration? connectTimeout,
@@ -100,7 +156,19 @@ class NodeLocApiTransport {
     Duration? receiveTimeout,
     void Function(int sent, int total)? onSendProgress,
   }) async {
-    final uri = _resolveEndpoint(path);
+    if (scope != null && _session == null) {
+      throw ArgumentError('旧 transport 不接受 NodeLoc 会话范围');
+    }
+    final activeSession = _session;
+    final capturedScope = activeSession == null
+        ? null
+        : (scope ?? activeSession.scope);
+    if (capturedScope != null) activeSession!.requireCurrent(capturedScope);
+    final uri = _site.resolveEndpoint(path);
+    final suppliedHeaders = headers ?? const <String, dynamic>{};
+    if (suppliedHeaders.keys.any(_isRestrictedHeader)) {
+      throw ArgumentError('调用方不能设置凭据或 Host 请求头');
+    }
     final Response<String> response;
     try {
       response = await _dio.request<String>(
@@ -108,10 +176,17 @@ class NodeLocApiTransport {
         data: data,
         queryParameters: queryParameters,
         cancelToken: cancelToken,
-        onSendProgress: onSendProgress,
+        onSendProgress: onSendProgress == null || capturedScope == null
+            ? onSendProgress
+            : (sent, total) {
+                if (activeSession!.isCurrent(capturedScope)) {
+                  onSendProgress(sent, total);
+                }
+              },
         options: Options(
           method: method,
-          headers: headers,
+          headers: Map<String, dynamic>.of(suppliedHeaders),
+          extra: {_scopeExtraKey: ?capturedScope},
           contentType: contentType,
           connectTimeout: connectTimeout,
           sendTimeout: sendTimeout,
@@ -119,8 +194,15 @@ class NodeLocApiTransport {
         ),
       );
     } on DioException catch (error) {
+      if (capturedScope != null && !_session!.isCurrent(capturedScope)) {
+        throw const NodeLocStaleSessionException();
+      }
+      if (error.error is NodeLocStaleSessionException) {
+        throw error.error! as NodeLocStaleSessionException;
+      }
       throw NodeLocTransportException(error);
     }
+    if (capturedScope != null) _session!.requireCurrent(capturedScope);
     final statusCode = response.statusCode!;
     if (statusCode == 204) return null;
     if (statusCode < 200 || statusCode >= 300) {
@@ -184,35 +266,11 @@ class NodeLocApiTransport {
     }
   }
 
-  static Uri _parseBaseUri(String apiBaseUrl) {
-    final uri = Uri.tryParse(apiBaseUrl);
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment ||
-        (uri.path != '/api/v1' && uri.path != '/api/v1/')) {
-      throw ArgumentError.value(
-        apiBaseUrl,
-        'apiBaseUrl',
-        '必须是 /api/v1 的 HTTP(S) 基址',
-      );
-    }
-    return uri.replace(path: '/api/v1/');
-  }
-
-  Uri _resolveEndpoint(String path) {
-    final endpoint = Uri.parse(path.startsWith('/') ? path.substring(1) : path);
-    if (endpoint.hasScheme ||
-        endpoint.hasAuthority ||
-        endpoint.hasQuery ||
-        endpoint.hasFragment ||
-        endpoint.path.startsWith('/') ||
-        endpoint.pathSegments.contains('..')) {
-      throw ArgumentError.value(path, 'path', '必须是 API 相对路径，查询参数需单独传入');
-    }
-    return _baseUri.resolveUri(endpoint);
+  static bool _isRestrictedHeader(String name) {
+    final normalized = name.toLowerCase();
+    return normalized == HttpHeaders.authorizationHeader ||
+        normalized == HttpHeaders.cookieHeader ||
+        normalized == HttpHeaders.hostHeader;
   }
 
   void close({bool force = false}) => _dio.close(force: force);
