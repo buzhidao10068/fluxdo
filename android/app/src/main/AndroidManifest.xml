@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- 通知权限 (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- 扫码登录:相机 -->
@@ -12,9 +13,6 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <!-- 查询所有已安装应用（内置浏览器解析应用链接需要获取目标应用图标和名称） -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
-    <!-- 前台服务权限（后台通知保活） -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <!--
         WebAuthn/PassKey: WebView FOR_BROWSER 模式下 Chromium 会把 origin 传给
         Credential Manager，需要此权限才能通过 setOrigin 检查。
@@ -29,7 +27,13 @@
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- NodeLoc 通知尚未迁移，不在重启或升级后恢复历史前台轮询。 -->
+        <receiver android:name="com.pravera.flutter_foreground_task.service.RebootReceiver"
+            tools:node="remove" />
+        <receiver android:name="com.pravera.flutter_foreground_task.service.RestartReceiver"
+            tools:node="remove" />
         <activity android:name=".MiniAppWindowActivity"
+            android:enabled="false"
             android:exported="false"
             android:documentLaunchMode="intoExisting"
             android:taskAffinity="${applicationId}.miniapps"
@@ -53,6 +57,7 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <!--
                 为 Flutter 工具链 / adb 提供 MAIN+LAUNCHER，使其能发现并启动 .MainActivity。
                 添加 data scheme 防止启动器匹配此 filter（launcher intent 无 data → 不匹配），
@@ -62,56 +67,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <data android:scheme="fluxdo-launch" />
-            </intent-filter>
-            <!-- Deep Links for linux.do - 话题链接 -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="linux.do" android:pathPrefix="/t/" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" android:host="linux.do" android:pathPrefix="/t/" />
-            </intent-filter>
-            <!-- Deep Links for linux.do - 用户链接 -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="linux.do" android:pathPrefix="/u/" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" android:host="linux.do" android:pathPrefix="/u/" />
-            </intent-filter>
-            <!-- Deep Links for linux.do - 邮箱链接登录 -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="linux.do" android:pathPrefix="/session/email-login/" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" android:host="linux.do" android:pathPrefix="/session/email-login/" />
-            </intent-filter>
-            <!-- Custom URL Scheme -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="fluxdo" />
-                <!-- 浏览器授权登录回调:discourse://auth_redirect 为
-                     Discourse 站点 allowed_user_api_auth_redirects 默认白名单,
-                     无需站方加白(DiscourseHub 同款流程) -->
-                <data android:scheme="discourse" />
             </intent-filter>
         </activity>
         <!-- 经典图标（默认启动入口） -->

@@ -321,7 +321,6 @@ class MainActivity : FlutterActivity() {
         browserSafeAreaChannel = null
         webViewSurfaceChannel?.dispose()
         webViewSurfaceChannel = null
-        MiniAppWindows.detach()
         FairMemoryReceiver.detachEngine(flutterEngine)
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -381,7 +380,6 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-        MiniAppWindows.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         interactiveKeyboardChannel?.dispose()
         interactiveKeyboardChannel = InteractiveKeyboardChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         // 公平内存预警 → Dart 标准 memoryPressure 的转发依赖 engine 引用

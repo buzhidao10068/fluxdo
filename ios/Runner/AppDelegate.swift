@@ -2,7 +2,6 @@ import Flutter
 import SafariServices
 import UIKit
 import WebKit
-import workmanager_apple
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -12,6 +11,7 @@ import workmanager_apple
   override func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                    options: UIScene.ConnectionOptions) -> UISceneConfiguration {
     if options.userActivities.contains(where: { $0.activityType == MiniAppScenes.kind }) {
+      // 将恢复的历史微应用场景交给只负责关闭场景的代理，避免误启主窗口。
       let cfg = UISceneConfiguration(name: "MiniApp", sessionRole: session.role)
       cfg.delegateClass = MiniAppSceneDelegate.self
       cfg.storyboard = nil
@@ -22,16 +22,12 @@ import workmanager_apple
 
   func connectFlutterViewController(_ controller: FlutterViewController) {
     flutterViewController = controller
-    MiniAppScenes.shared.presenter = { [weak self] in self?.flutterViewController }
     PublicFileHandler.shared.attach(viewController: controller)
   }
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // 注册 iOS 后台任务 handler（必须在 didFinishLaunchingWithOptions 返回前调用）
-    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "com.fluxdo.notificationPoll", frequency: nil)
-
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -52,7 +48,6 @@ import workmanager_apple
       }
     }
 
-    MiniAppScenes.shared.attach(messenger)
     PublicFileHandler.shared.register(messenger: messenger)
     // 媒体转码通道(音视频压缩到 4MB:AVAssetWriter 硬编,零依赖)
     MediaTranscodeHandler.shared.register(
@@ -992,44 +987,8 @@ private final class MiniAppFlutterHost {
 }
 
 final class MiniAppSceneDelegate: UIResponder, UIWindowSceneDelegate {
-  var window: UIWindow?
-  private var id: String?
-  private var host: MiniAppFlutterHost?
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-    let requested = options.userActivities.first(where: { $0.activityType == MiniAppScenes.kind })?.userInfo?["id"] as? String
-    let retained = MiniAppScenes.shared.sessions.first(where: { $0.value.persistentIdentifier == session.persistentIdentifier })?.key
-    guard let ws = scene as? UIWindowScene, let key = requested ?? retained,
-          let entry = MiniAppScenes.shared.entries[key] else {
-      UIApplication.shared.requestSceneSessionDestruction(session, options: nil, errorHandler: nil); return
-    }
-    id = key
-    MiniAppScenes.shared.sessions[key] = session
-    host = MiniAppScenes.shared.makeHost(key, close: { [weak self] in
-      self?.window?.rootViewController = nil
-      self?.host = nil
-      MiniAppScenes.shared.hosts.removeValue(forKey: key)
-      if let entry = MiniAppScenes.shared.entries.removeValue(forKey: key) {
-        MiniAppScenes.shared.channel?.invokeMethod("closed", arguments: ["key": entry.key])
-      }
-      UIApplication.shared.requestSceneSessionDestruction(session, options: nil, errorHandler: nil)
-    })
-    let window = UIWindow(windowScene: ws)
-    window.rootViewController = host?.controller
-    self.window = window
-    ws.title = entry.name
-    window.makeKeyAndVisible()
-    MiniAppScenes.shared.resolve(key, true)
-  }
-  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) { host?.activate() }
-  func sceneDidEnterBackground(_ scene: UIScene) {
-    if let id = id { MiniAppScenes.shared.channel?.invokeMethod("updated", arguments: id) }
-  }
-  func sceneDidDisconnect(_ scene: UIScene) {
-    window?.rootViewController = nil
-    host = nil
-    if let id = id {
-      MiniAppScenes.shared.hosts.removeValue(forKey: id)
-      MiniAppScenes.shared.channel?.invokeMethod("updated", arguments: id)
-    }
+    // 升级后系统可能恢复尚未退出的旧微应用场景；关闭它而不再启动旧站宿主。
+    UIApplication.shared.requestSceneSessionDestruction(session, options: nil, errorHandler: nil)
   }
 }

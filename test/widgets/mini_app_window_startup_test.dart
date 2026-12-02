@@ -3,59 +3,15 @@ import 'dart:async';
 import 'package:common_ui/common_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fluxdo/main.dart' show MainApp, androidMiniAppWindowMain;
+import 'package:fluxdo/main.dart' show androidMiniAppWindowMain;
+import 'package:fluxdo/modules/mini_apps/mini_app_window_app.dart';
 import 'package:fluxdo/modules/mini_apps/mini_app_window_startup.dart';
-import 'package:fluxdo/providers/theme_provider.dart';
 import 'package:fluxdo/services/local_notification_service.dart'
     show navigatorKey;
 import 'package:m3e_ui/m3e_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('独立窗口向系统提交小程序名称，主题切换后保持身份', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-    addTearDown(container.dispose);
-    final titles = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'SystemChrome.setApplicationSwitcherDescription') {
-          titles.add((call.arguments as Map)['label'] as String);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MainApp(
-          windowTitle: '软块合成',
-          windowHome: Scaffold(body: Text('运行内容')),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(titles, isNotEmpty);
-    expect(titles.toSet(), {'软块合成'});
-    container.read(themeProvider.notifier).setThemeMode(ThemeMode.dark);
-    await tester.pumpAndSettle();
-    expect(titles.toSet(), {'软块合成'});
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('启动未完成也绘制加载和关闭入口，完成后交给运行页', (tester) async {
     final initialize = Completer<Widget>();
     var closes = 0;
@@ -110,14 +66,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Android 根入口不等待宿主首个请求；无响应在超时后显示错误', (tester) async {
+  testWidgets('遗留移动端微应用入口不向宿主要会话，也不挂载微应用窗口', (tester) async {
     const bridge = MethodChannel('com.fluxdo/mini_app_windows');
-    final launch = Completer<String?>();
+    final calls = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(bridge, (
       call,
-    ) {
-      expect(call.method, 'getLaunch');
-      return launch.future;
+    ) async {
+      calls.add(call.method);
+      return null;
     });
     addTearDown(() {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -126,20 +82,10 @@ void main() {
       );
     });
     await androidMiniAppWindowMain();
-    // 直接运行入口时显式重置测试帧时钟，避免沿用上一测试的动画时间。
-    tester.binding.resetEpoch();
+    await miniAppWindowMain();
     await tester.pump();
-    expect(find.byType(LoadingSpinner), findsOneWidget);
-    await tester.pump(const Duration(seconds: 16));
-    await tester.pumpAndSettle();
-    expect(find.byType(AppEmptyState), findsOneWidget);
-    launch.complete('late-session');
-    await tester.pumpAndSettle();
-    expect(
-      find.byType(AppEmptyState),
-      findsOneWidget,
-      reason: '迟到的启动响应不能覆盖失败状态',
-    );
+    expect(calls, isEmpty);
+    expect(find.byType(MiniAppWindowStartup), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

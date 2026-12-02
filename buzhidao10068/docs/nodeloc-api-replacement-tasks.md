@@ -2,6 +2,8 @@
 
 本清单把 [API 差异](nodeloc-api-differences.md) 中逐项列出的旧站功能拆成可独立实施和验收的工作项。迁移背景、API 基址及安卓调试方法见[迁移计划](nodeloc-migration-plan.md)。API 路径相对于 `https://www.nodeloc.com/api/v1`；只有 NodeLoc 官方文档明确列出的契约才视为有对应实现。标为「先隐藏」的功能不属于首版可用能力。
 
+NodeLoc 是应用固定的默认社区站点；不提供站点切换，也不保留 Linux.do 社区入口。未完成 NodeLoc 迁移的旧社区页面应隐藏或停用，不能通过默认启动、生命周期刷新、深链或回退路径继续访问 Linux.do 社区 API。
+
 每个编号对应一项 Trellis 任务；括号中的依赖编号应先完成。共通数据和身份边界见 `F-01`、`F-02`，默认请求隔离与首版集成见 `F-03`。主题列表和详情、资料和偏好等可按依赖并行开发。
 
 ## 交付分组
@@ -31,8 +33,8 @@
 ### F-03 · 首版启动链路和旧站请求隔离
 
 - **依赖**：`F-01`、`F-02`。
-- **范围**：梳理 `PreloadedDataService`、启动引导、Cookie 会话恢复、`MessageBusService`、后台刷新、深链及页面 provider。NodeLoc 模式下仅按需加载已实现的 API；停用依赖旧站 HTML、`/site.json`、旧 Discourse JSON 和 MessageBus 的默认请求。暂不支持的页面入口标注或隐藏。
-- **验收**：请求记录覆盖冷启动、首页、前后台恢复、退出和打开深链，确认不向 Linux.do 的站点 API或 NodeLoc 上的旧版 Discourse 路径发请求。外链与媒体宿主不计作社区 API；所有仍保留的旧站集成均有明确独立入口和状态。
+- **范围**：梳理 `PreloadedDataService`、启动引导、Cookie 会话恢复、`MessageBusService`、后台刷新、深链及页面 provider。NodeLoc 是固定默认社区站点，不提供 Linux.do 社区入口。NodeLoc 模式下仅按需加载已实现的 API；停用依赖旧站 HTML、`/site.json`、旧 Discourse JSON 和 MessageBus 的默认请求。暂不支持的页面入口隐藏或停用，不得回退到 Linux.do 社区。
+- **验收**：请求记录覆盖冷启动、首页、前后台恢复、退出和打开深链，确认不向 Linux.do 的站点 API或 NodeLoc 上的旧版 Discourse 路径发请求。外链与媒体宿主不计作社区 API；所有仍保留的旧站集成均有明确独立入口和状态，且不能作为默认社区入口。
 
 ## 1 · 只读浏览、检索与通知
 

@@ -43,22 +43,7 @@
 	<true/>
 	<key>SURequireSignedFeed</key>
 	<true/>
-	<!-- Custom URL Scheme -->
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>CFBundleURLName</key>
-			<string>com.fluxdo.app</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>fluxdo</string>
-				<string>discourse</string>
-			</array>
-		</dict>
-	</array>
-	<!-- 禁用 Flutter 默认 deep link 处理，使用 app_links -->
+	<!-- 社区深链尚未迁移。 -->
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
 	<!-- 扫码登录:相机 -->
