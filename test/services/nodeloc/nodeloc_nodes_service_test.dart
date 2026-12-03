@@ -5,8 +5,10 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/models/nodeloc_node.dart';
+import 'package:fluxdo/models/nodeloc_node_detail.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_directory_controller.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_node_detail_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_nodes_service.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
@@ -49,6 +51,172 @@ Map<String, Object?> _page(
 ]) => {'nodes': nodes, 'next_cursor': ?cursor};
 
 void main() {
+  test('节点详情按 slug 请求并保留规则、发帖要求和权限三态', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return _json({
+        'node': {
+          'id': 15,
+          'parent_id': 2,
+          'slug': 'vps',
+          'name': 'VPS',
+          'description': 'VPS 交流',
+          'visibility': 'public',
+          'joined': false,
+        },
+        'posting': {
+          'min_tags': 1,
+          'slow_mode_seconds': 30,
+          'tag_options': ['特价', '情报'],
+          'tags_restricted': false,
+        },
+        'rules': [
+          {'title': '严禁水帖', 'description': '先搜索已有内容'},
+        ],
+        'permissions': {
+          'create_topic': false,
+          'moderate': false,
+          'reply': false,
+        },
+      });
+    });
+    addTearDown(transport.close);
+
+    final detail = await NodeLocNodesService(transport).detail('vps');
+
+    expect(requests.single.method, 'GET');
+    expect(requests.single.uri.path, '/api/v1/nodes/vps');
+    expect(detail.node.slug, 'vps');
+    expect(detail.node.description, 'VPS 交流');
+    expect(detail.posting?.minTags, 1);
+    expect(detail.posting?.slowModeSeconds, 30);
+    expect(detail.posting?.tagOptions, ['特价', '情报']);
+    expect(detail.posting?.tagsRestricted, false);
+    expect(detail.rules?.single.title, '严禁水帖');
+    expect(detail.rules?.single.description, '先搜索已有内容');
+    expect(detail.permissions.createTopic, false);
+    expect(detail.permissions.reply, false);
+    expect(detail.permissions.moderate, false);
+  });
+
+  test('节点详情保留未提供权限与规则状态并拒绝不匹配的 slug', () async {
+    final transport = _transport(
+      (options) async => _json({
+        'node': {'id': 15, 'slug': 'vps', 'name': 'VPS'},
+      }),
+    );
+    addTearDown(transport.close);
+    final service = NodeLocNodesService(transport);
+
+    final detail = await service.detail('vps');
+    expect(detail.rules, isNull);
+    expect(detail.permissions.createTopic, isNull);
+    expect(detail.permissions.reply, isNull);
+    expect(detail.permissions.moderate, isNull);
+    await expectLater(service.detail('other'), throwsFormatException);
+  });
+
+  test('节点详情路由拒绝不安全的 slug', () async {
+    final transport = _transport((_) async => _json({}));
+    addTearDown(transport.close);
+
+    await expectLater(
+      NodeLocNodesService(transport).detail('../private'),
+      throwsArgumentError,
+    );
+  });
+
+  test('节点详情保留允许权限与空规则并拒绝无效字段', () {
+    final node = {'id': 15, 'slug': 'vps', 'name': 'VPS'};
+    final detail = NodeLocNodeDetail.fromJson({
+      'node': node,
+      'rules': [],
+      'permissions': {'create_topic': true},
+    });
+    expect(detail.rules, isEmpty);
+    expect(detail.posting, isNull);
+    expect(detail.permissions.createTopic, true);
+    expect(detail.permissions.reply, isNull);
+    expect(
+      () => NodeLocNodeDetail.fromJson({
+        'node': node,
+        'permissions': {'create_topic': 'false'},
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => NodeLocNodeDetail.fromJson({
+        'node': node,
+        'posting': {
+          'tag_options': [1],
+        },
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('退出账号立即清空节点权限并丢弃迟到的详情', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 1, bearerToken: 'test-account');
+    final oldStarted = Completer<void>();
+    final oldResponse = Completer<ResponseBody>();
+    final anonymousLoaded = Completer<void>();
+    final requests = <RequestOptions>[];
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: _Adapter((options) async {
+        requests.add(options);
+        if (requests.length == 2) {
+          oldStarted.complete();
+          return oldResponse.future;
+        }
+        return _json({
+          'node': {'id': 15, 'slug': 'vps', 'name': 'VPS'},
+          'permissions': {
+            'create_topic': options.headers.containsKey('authorization'),
+          },
+        });
+      }),
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocNodeDetailController(
+      NodeLocNodesService(transport),
+      'vps',
+    );
+    addTearDown(controller.dispose);
+    controller.addListener(() {
+      if (!controller.isLoading &&
+          controller.detail?.permissions.createTopic == false &&
+          !anonymousLoaded.isCompleted) {
+        anonymousLoaded.complete();
+      }
+    });
+
+    await controller.refresh();
+    expect(controller.detail?.permissions.createTopic, true);
+    final oldLoad = controller.refresh();
+    expect(controller.detail, isNull);
+    await oldStarted.future;
+    session.setAnonymous();
+    expect(controller.detail, isNull);
+    await anonymousLoaded.future;
+    oldResponse.complete(
+      _json({
+        'node': {'id': 15, 'slug': 'vps', 'name': 'VPS'},
+        'permissions': {'create_topic': true},
+      }),
+    );
+    await oldLoad;
+
+    expect(controller.detail?.permissions.createTopic, false);
+    expect(controller.error, isNull);
+    expect(controller.isLoading, false);
+    expect(requests.last.headers, isNot(contains('authorization')));
+  });
+
   test('首屏显式传空 cursor；后续搜索页沿用 q 并透传 cursor', () async {
     final requests = <RequestOptions>[];
     final transport = _transport((options) async {

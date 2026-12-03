@@ -7,12 +7,14 @@ import 'package:m3e_ui/m3e_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/s.dart';
+import '../models/nodeloc_node.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_directory_controller.dart';
 import '../services/nodeloc/nodeloc_nodes_service.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../widgets/common/paged_list_footer.dart';
+import 'nodeloc_node_detail_page.dart';
 
 /// 首版首页：匿名浏览和搜索 NodeLoc 节点目录。
 class NodeLocDirectoryPage extends StatefulWidget {
@@ -185,6 +187,7 @@ class _NodeLocDirectoryPageState extends State<NodeLocDirectoryPage> {
                 ),
                 title: Text(node.name),
                 subtitle: Text(node.slug),
+                onTap: () => _openNode(context, node),
               );
             },
           ),
@@ -205,6 +208,17 @@ class _NodeLocDirectoryPageState extends State<NodeLocDirectoryPage> {
           ),
         ],
       ],
+    );
+  }
+
+  void _openNode(BuildContext context, NodeLocNode node) {
+    Navigator.of(context).push(
+      InteractionPageRoute(
+        builder: (_) => NodeLocNodeDetailPage(
+          slug: node.slug,
+          createTransport: widget.createTransport,
+        ),
+      ),
     );
   }
 }

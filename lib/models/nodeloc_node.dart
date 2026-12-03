@@ -7,6 +7,7 @@ final class NodeLocNode {
     this.parentId,
     this.visibility,
     this.joined,
+    this.description,
   });
 
   final int id;
@@ -15,6 +16,7 @@ final class NodeLocNode {
   final String name;
   final String? visibility;
   final bool? joined;
+  final String? description;
 
   factory NodeLocNode.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -39,6 +41,9 @@ final class NodeLocNode {
           ? json['visibility'] as String
           : null,
       joined: json['joined'] is bool ? json['joined'] as bool : null,
+      description: json['description'] is String
+          ? json['description'] as String
+          : null,
     );
   }
 }
