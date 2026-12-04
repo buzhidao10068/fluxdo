@@ -356,6 +356,16 @@
   "nodeLoc_topicsSortActivity": "按最后活动",
   "nodeLoc_topicsSortFresh": "按创建时间最新",
   "nodeLoc_clearNodeFilter": "清除节点筛选",
+  "nodeLoc_browseTags": "浏览标签",
+  "nodeLoc_clearTagFilter": "清除标签筛选",
+  "nodeLoc_nodeTags": "{node}的标签",
+  "@nodeLoc_nodeTags": {
+    "placeholders": {
+      "node": {
+        "type": "String"
+      }
+    }
+  },
   "nodeLoc_nodeTopics": "查看节点主题",
   "topics_dismissConfirmTitle": "忽略确认",
   "topics_jump": "跳转",

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/s.dart';
 import '../models/nodeloc_topic.dart';
 import '../models/nodeloc_node.dart';
+import '../models/nodeloc_tag.dart';
 import '../providers/preferences_provider.dart';
 import '../providers/theme_provider.dart' show sharedPreferencesProvider;
 import '../services/nodeloc/nodeloc_api_transport.dart';
@@ -21,6 +22,7 @@ import '../services/nodeloc/nodeloc_topics_service.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/topic/topic_card.dart';
 import 'nodeloc_directory_page.dart';
+import 'nodeloc_tags_page.dart';
 
 const _sortPreferenceKey = 'nodeloc_topics_sort';
 
@@ -31,10 +33,12 @@ class NodeLocTopicsPage extends ConsumerStatefulWidget {
     this.createTransport,
     this.node,
     this.nodeName,
+    this.tag,
   });
 
   final String? node;
   final String? nodeName;
+  final String? tag;
 
   /// 页面关闭创建的 transport，工厂提供的会话由调用方管理。
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
@@ -53,12 +57,14 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
   late NodeLocTopicSort _sort;
   String? _node;
   String? _nodeName;
+  String? _tag;
 
   @override
   void initState() {
     super.initState();
     _node = widget.node;
     _nodeName = widget.nodeName;
+    _tag = widget.tag;
     _scroll.addListener(_loadMoreIfNeeded);
     _preferences = ref.read(sharedPreferencesProvider);
     _sort = NodeLocTopicSort.fromString(
@@ -82,6 +88,9 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
       _nodeName = widget.nodeName;
       unawaited(_topics.setNode(_node));
     }
+    if (oldWidget.tag != widget.tag) {
+      _selectTag(widget.tag);
+    }
     if (oldWidget.createTransport != widget.createTransport) {
       _replaceTopics(_acceptLanguage!);
     }
@@ -103,6 +112,7 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
       NodeLocTopicsService(_transport),
       sort: _sort,
       node: _node,
+      tag: _tag,
     );
     unawaited(_topics.refresh());
   }
@@ -142,6 +152,25 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
     if (mounted && node != null) _selectNode(node.slug, node.name);
   }
 
+  void _selectTag(String? tag) {
+    _tag = tag;
+    unawaited(_topics.setTag(tag));
+  }
+
+  Future<void> _chooseTag() async {
+    final tag = await Navigator.of(context).push<NodeLocTag>(
+      InteractionPageRoute(
+        builder: (_) => NodeLocTagsPage(
+          node: _node,
+          nodeName: _nodeName,
+          selectedTag: _tag,
+          createTransport: widget.createTransport,
+        ),
+      ),
+    );
+    if (mounted && tag != null) _selectTag(tag.name);
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -159,6 +188,26 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
       ),
       appBar: AppBar(
         title: Text(_nodeName ?? _node ?? context.l10n.category_nodeLocTitle),
+        bottom: _tag == null
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: InputChip(
+                          label: Text(_tag!, overflow: TextOverflow.ellipsis),
+                          onDeleted: () => _selectTag(null),
+                          deleteButtonTooltipMessage:
+                              context.l10n.nodeLoc_clearTagFilter,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
         actions: [
           if (_node != null)
             IconButton(
@@ -185,6 +234,11 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
                 child: Text(context.l10n.nodeLoc_topicsSortFresh),
               ),
             ],
+          ),
+          IconButton(
+            tooltip: context.l10n.nodeLoc_browseTags,
+            icon: const Icon(Symbols.tag_rounded),
+            onPressed: _chooseTag,
           ),
           IconButton(
             tooltip: context.l10n.category_searchNodes,

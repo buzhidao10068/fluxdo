@@ -42,6 +42,130 @@ NodeLocApiTransport _transport(
 );
 
 void main() {
+  test('单标签原样编码，节点、排序和分页保持筛选，清标签省略参数', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return _page([
+        {'id': requests.length},
+      ], 'next +/=');
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(
+      NodeLocTopicsService(transport),
+      sort: NodeLocTopicSort.fresh,
+      node: 'vps',
+      tag: 'C++ / 中文&?',
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    await controller.loadMore();
+    expect(controller.topics.map((topic) => topic.id), [1, 2]);
+    await controller.setTag('优惠');
+    expect(controller.topics.single.id, 3);
+    await controller.setTag('优惠');
+    expect(requests, hasLength(3));
+    await controller.refresh();
+    await controller.setTag(null);
+    expect(controller.tag, isNull);
+    expect(controller.topics.single.id, 5);
+    expect(requests.map((request) => request.uri.queryParameters), [
+      {'sort': 'fresh', 'node': 'vps', 'tag': 'C++ / 中文&?'},
+      {
+        'sort': 'fresh',
+        'node': 'vps',
+        'tag': 'C++ / 中文&?',
+        'cursor': 'next +/=',
+      },
+      {'sort': 'fresh', 'node': 'vps', 'tag': '优惠'},
+      {'sort': 'fresh', 'node': 'vps', 'tag': '优惠'},
+      {'sort': 'fresh', 'node': 'vps'},
+    ]);
+  });
+
+  for (final oldIsPagination in [false, true]) {
+    test('切换标签废弃旧${oldIsPagination ? '分页' : '首屏'}结果和游标', () async {
+      final started = Completer<void>();
+      final response = Completer<ResponseBody>();
+      var calls = 0;
+      final transport = _transport((options) async {
+        calls++;
+        if (options.uri.queryParameters['tag'] == '新标签') {
+          return _page([
+            {'id': 3},
+          ], 'new-next');
+        }
+        if (oldIsPagination && calls == 1) {
+          return _page([
+            {'id': 1},
+          ], 'old-next');
+        }
+        started.complete();
+        return response.future;
+      });
+      addTearDown(transport.close);
+      final controller = NodeLocTopicsController(
+        NodeLocTopicsService(transport),
+        tag: '旧标签',
+      );
+      addTearDown(controller.dispose);
+      if (oldIsPagination) await controller.refresh();
+      final oldLoad = oldIsPagination
+          ? controller.loadMore()
+          : controller.refresh();
+      await started.future;
+      final changed = controller.setTag('新标签');
+      expect(controller.topics, isEmpty);
+      expect(controller.hasMore, isFalse);
+      await changed;
+      response.complete(
+        _page([
+          {'id': 2},
+        ], 'stale-next'),
+      );
+      await oldLoad;
+      expect(controller.topics.single.id, 3);
+      expect(controller.tag, '新标签');
+      expect(controller.hasMore, isTrue);
+      expect(controller.error, isNull);
+    });
+  }
+
+  test('标签列表首屏和分页错误重试保持筛选，切换节点和排序保留标签', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return requests.length == 1 || requests.length == 3
+          ? ResponseBody.fromString('unavailable', 503)
+          : _page([
+              {'id': requests.length},
+            ], 'next');
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(
+      NodeLocTopicsService(transport),
+      tag: '优惠',
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    expect(controller.initialFailed, isTrue);
+    await controller.refresh();
+    await controller.loadMore();
+    expect(controller.loadMoreFailed, isTrue);
+    await controller.loadMore();
+    expect(controller.topics.map((topic) => topic.id), [2, 4]);
+    await controller.setNode('vps');
+    await controller.setSort(NodeLocTopicSort.fresh);
+    expect(requests.map((request) => request.uri.queryParameters), [
+      {'tag': '优惠'},
+      {'tag': '优惠'},
+      {'tag': '优惠', 'cursor': 'next'},
+      {'tag': '优惠', 'cursor': 'next'},
+      {'node': 'vps', 'tag': '优惠'},
+      {'sort': 'fresh', 'node': 'vps', 'tag': '优惠'},
+    ]);
+  });
+
   test('真实列表字段投影到卡片，保留作者、节点和活动时间', () {
     final topic = NodeLocTopic.fromJson({
       'id': 120571,

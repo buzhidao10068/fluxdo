@@ -46,6 +46,68 @@ class _TopicsAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  testWidgets('主题页浏览、搜索和选择单标签，分页保持筛选且清除后省略 tag', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _TopicsAdapter(
+      respond: (options) {
+        if (options.uri.path == '/api/v1/tags') {
+          return '{"tags":[{"name":"C++ / 中文&?","topic_count":2}]}';
+        }
+        if (!options.uri.queryParameters.containsKey('tag')) {
+          return '{"topics":[]}';
+        }
+        return options.uri.queryParameters.containsKey('cursor')
+            ? '{"topics":[{"id":2,"title":"标签下一页"}]}'
+            : '{"topics":[{"id":1,"title":"标签首屏"}],"next_cursor":"tag +/="}';
+      },
+    );
+    NodeLocApiTransport createTransport(String language) => NodeLocApiTransport(
+      acceptLanguage: language,
+      session: session,
+      adapter: adapter,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: MainApp(createTransport: createTransport),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('浏览标签'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.path, '/api/v1/tags');
+    await tester.enterText(find.byType(TextField), 'C++ / 中文&?');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.queryParameters, {'q': 'C++ / 中文&?'});
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    final topicRequests = adapter.requests.where(
+      (request) =>
+          request.uri.path == '/api/v1/topics' &&
+          request.uri.queryParameters.containsKey('tag'),
+    );
+    expect(topicRequests.map((request) => request.uri.queryParameters), [
+      {'tag': 'C++ / 中文&?'},
+      {'tag': 'C++ / 中文&?', 'cursor': 'tag +/='},
+    ]);
+    expect(find.text('标签首屏', findRichText: true), findsOneWidget);
+    expect(find.text('标签下一页', findRichText: true), findsOneWidget);
+    await tester.tap(find.byTooltip('清除标签筛选'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.queryParameters, isEmpty);
+    expect(find.byType(InputChip), findsNothing);
+    expect(find.text('标签首屏', findRichText: true), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('节点名按 slug 筛选，清除、目录切换与详情主题入口保持筛选', (tester) async {
     PlatformUtils.debugDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugDesktopOverride = null);

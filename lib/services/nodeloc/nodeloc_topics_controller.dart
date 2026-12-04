@@ -12,6 +12,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
     this._service, {
     this._sort = NodeLocTopicSort.activity,
     this._node,
+    this._tag,
   }) {
     _service.session?.addListener(_onSessionChanged);
   }
@@ -28,11 +29,13 @@ final class NodeLocTopicsController extends ChangeNotifier {
   bool _loadMoreFailed = false;
   NodeLocTopicSort _sort;
   String? _node;
+  String? _tag;
   Object? _error;
 
   List<NodeLocTopic> get topics => _topics;
   NodeLocTopicSort get sort => _sort;
   String? get node => _node;
+  String? get tag => _tag;
   Object? get error => _error;
   Object get identity => _identity;
   bool get isLoading => _isLoading;
@@ -50,6 +53,12 @@ final class NodeLocTopicsController extends ChangeNotifier {
   Future<void> setNode(String? node) {
     if (_node == node) return Future<void>.value();
     _node = node;
+    return refresh();
+  }
+
+  Future<void> setTag(String? tag) {
+    if (_tag == tag) return Future<void>.value();
+    _tag = tag;
     return refresh();
   }
 
@@ -93,6 +102,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
       final page = await _service.list(
         sort: _sort,
         node: _node,
+        tag: _tag,
         cursor: cursor,
         scope: scope,
         cancelToken: request,

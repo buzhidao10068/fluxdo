@@ -14,6 +14,7 @@ final class NodeLocTopicsService {
   Future<NodeLocTopicPage> list({
     NodeLocTopicSort sort = NodeLocTopicSort.activity,
     String? node,
+    String? tag,
     String? cursor,
     NodeLocSessionScope? scope,
     CancelToken? cancelToken,
@@ -24,6 +25,7 @@ final class NodeLocTopicsService {
       queryParameters: {
         'sort': ?sort.queryValue,
         'node': ?node,
+        'tag': ?tag,
         'cursor': ?cursor,
       },
       scope: scope,
