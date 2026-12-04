@@ -16,6 +16,7 @@ final class NodeLocTopicsService {
     String? node,
     String? tag,
     String? cursor,
+    int? offset,
     NodeLocSessionScope? scope,
     CancelToken? cancelToken,
   }) async {
@@ -26,7 +27,7 @@ final class NodeLocTopicsService {
         'sort': ?sort.queryValue,
         'node': ?node,
         'tag': ?tag,
-        'cursor': ?cursor,
+        if (sort.usesOffset) 'offset': ?offset else 'cursor': ?cursor,
       },
       scope: scope,
       cancelToken: cancelToken,

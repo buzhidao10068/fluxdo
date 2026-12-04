@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/nodeloc_topic.dart';
 import 'nodeloc_topics_service.dart';
 
-/// 刷新和会话切换废弃此前请求，分页仅使用服务端返回的游标。
+/// 刷新和会话切换废弃此前请求，按排序使用服务端游标或偏移分页。
 final class NodeLocTopicsController extends ChangeNotifier {
   NodeLocTopicsController(
     this._service, {
@@ -22,6 +22,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
   final _usedCursors = <String>{};
   List<NodeLocTopic> _topics = const [];
   String? _nextCursor;
+  int? _nextOffset;
   Object _identity = Object();
   CancelToken? _request;
   bool _isLoading = true;
@@ -41,7 +42,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get initialFailed => _initialFailed;
   bool get loadMoreFailed => _loadMoreFailed;
-  bool get hasMore => _nextCursor != null;
+  bool get hasMore => _nextCursor != null || _nextOffset != null;
   bool get isLoadingMore => _request != null && hasMore;
 
   Future<void> setSort(NodeLocTopicSort sort) {
@@ -69,16 +70,18 @@ final class NodeLocTopicsController extends ChangeNotifier {
     _usedCursors.clear();
     _topics = const [];
     _nextCursor = null;
+    _nextOffset = null;
     _isLoading = true;
     _initialFailed = false;
     _loadMoreFailed = false;
     _error = null;
-    return _fetch(null);
+    return _fetch();
   }
 
   Future<void> loadMore() async {
-    final cursor = _nextCursor;
-    if (cursor != null && _request == null) await _fetch(cursor);
+    if (hasMore && _request == null) {
+      await _fetch(cursor: _nextCursor, offset: _nextOffset);
+    }
   }
 
   void _onSessionChanged() => unawaited(refresh());
@@ -88,7 +91,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
     _request = null;
   }
 
-  Future<void> _fetch(String? cursor) async {
+  Future<void> _fetch({String? cursor, int? offset}) async {
     final request = _request = CancelToken();
     final session = _service.session;
     final scope = session?.scope;
@@ -104,6 +107,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
         node: _node,
         tag: _tag,
         cursor: cursor,
+        offset: offset,
         scope: scope,
         cancelToken: request,
       );
@@ -112,14 +116,21 @@ final class NodeLocTopicsController extends ChangeNotifier {
         _topicsById[topic.id] = topic;
       }
       _topics = List.unmodifiable(_topicsById.values);
-      if (cursor != null) _usedCursors.add(cursor);
-      final next = page.nextCursor;
-      _nextCursor = next == null || next.isEmpty || _usedCursors.contains(next)
-          ? null
-          : next;
+      if (_sort.usesOffset) {
+        final next = page.nextOffset;
+        // 排名可能变化，去重后的条数不参与偏移计算。
+        _nextOffset = next != null && next > (offset ?? 0) ? next : null;
+      } else {
+        if (cursor != null) _usedCursors.add(cursor);
+        final next = page.nextCursor;
+        _nextCursor =
+            next == null || next.isEmpty || _usedCursors.contains(next)
+            ? null
+            : next;
+      }
     } on Exception catch (error) {
       if (!isCurrent()) return;
-      if (cursor == null) {
+      if (cursor == null && offset == null) {
         _initialFailed = true;
         _error = error;
       } else {

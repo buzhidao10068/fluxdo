@@ -1,19 +1,29 @@
 import '../utils/time_utils.dart';
 import 'topic.dart';
 
-/// NodeLoc 主题列表支持的排序，默认按最后活动，fresh 按创建时间。
+/// NodeLoc 主题列表排序及对应的分页方式。
 enum NodeLocTopicSort {
   activity,
-  fresh;
+  fresh,
+  hot,
+  rising;
 
   String? get queryValue => switch (this) {
     activity => null,
     fresh => 'fresh',
+    hot => 'hot',
+    rising => 'rising',
   };
 
+  bool get usesOffset => switch (this) {
+    activity || fresh => false,
+    hot || rising => true,
+  };
+
+  // 热门与上升的窗口、排序规则确认后再开放页面选择和偏好恢复。
   static NodeLocTopicSort fromString(String? value) =>
       NodeLocTopicSort.values.firstWhere(
-        (sort) => sort.name == value,
+        (sort) => sort.name == value && !sort.usesOffset,
         orElse: () => NodeLocTopicSort.activity,
       );
 }
@@ -131,10 +141,15 @@ final class NodeLocTopic {
 }
 
 final class NodeLocTopicPage {
-  const NodeLocTopicPage({required this.topics, required this.nextCursor});
+  const NodeLocTopicPage({
+    required this.topics,
+    required this.nextCursor,
+    this.nextOffset,
+  });
 
   final List<NodeLocTopic> topics;
   final String? nextCursor;
+  final int? nextOffset;
 
   factory NodeLocTopicPage.fromJson(Object? json) {
     if (json is! Map<String, dynamic> || json['topics'] is! List) {
@@ -151,9 +166,14 @@ final class NodeLocTopicPage {
     if (cursor != null && cursor is! String) {
       throw const FormatException('NodeLoc next_cursor 格式无效');
     }
+    final offset = json['next_offset'];
+    if (offset != null && (offset is! int || offset < 0)) {
+      throw const FormatException('NodeLoc next_offset 格式无效');
+    }
     return NodeLocTopicPage(
       topics: List.unmodifiable(topics),
       nextCursor: cursor as String?,
+      nextOffset: offset as int?,
     );
   }
 }
