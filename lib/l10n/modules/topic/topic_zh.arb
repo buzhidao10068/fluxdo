@@ -367,6 +367,10 @@
     }
   },
   "nodeLoc_nodeTopics": "查看节点主题",
+  "nodeLoc_topicDetail": "主题详情",
+  "nodeLoc_topicAccessDenied": "当前账号无权阅读此主题",
+  "nodeLoc_topicNotFound": "主题不存在",
+  "nodeLoc_topicLoadFailed": "主题加载失败",
   "topics_dismissConfirmTitle": "忽略确认",
   "topics_jump": "跳转",
   "topics_jumpToTopic": "跳转到话题",

@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:common_ui/common_ui.dart';
+import 'package:fluxdo_render/fluxdo_render.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fluxdo/l10n/s.dart';
 import 'package:fluxdo/main.dart';
 import 'package:fluxdo/models/nodeloc_topic.dart';
 import 'package:fluxdo/pages/nodeloc_directory_page.dart';
+import 'package:fluxdo/pages/nodeloc_topic_detail_page.dart';
 import 'package:fluxdo/pages/nodeloc_topics_page.dart';
 import 'package:fluxdo/providers/theme_provider.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
@@ -46,6 +48,60 @@ class _TopicsAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  testWidgets('首页主题卡按 ID 打开详情并只呈现响应中的首帖一次', (
+    tester,
+  ) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _TopicsAdapter(
+      respond: (options) => options.uri.path == '/api/v1/topics/42'
+          ? '{"topic":{"id":42,"title":"详情主题"},"posts":['
+                '{"id":501,"post_number":1,"author":"alice",'
+                '"html":"<p>只有这一份首帖</p>"}],"next_after":1,'
+                '"permissions":{"reply":false}}'
+          : '{"topics":[{"id":42,"title":"列表主题"}]}',
+    );
+    NodeLocApiTransport createTransport(String language) => NodeLocApiTransport(
+      acceptLanguage: language,
+      session: session,
+      adapter: adapter,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: MainApp(createTransport: createTransport),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('列表主题', findRichText: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NodeLocTopicDetailPage), findsOneWidget);
+    expect(adapter.requests.last.uri.path, '/api/v1/topics/42');
+    expect(
+      tester
+          .widgetList<CachedParagraphText>(find.byType(CachedParagraphText))
+          .where(
+            (paragraph) => paragraph.result.span.toPlainText() == '只有这一份首帖',
+          ),
+      hasLength(1),
+    );
+    expect(find.text('详情主题'), findsOneWidget);
+    expect(
+      adapter.requests.every(
+        (request) => request.uri.path != '/t/42.json',
+      ),
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('主题页浏览、搜索和选择单标签，分页保持筛选且清除后省略 tag', (tester) async {
     PlatformUtils.debugDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugDesktopOverride = null);
@@ -183,6 +239,58 @@ void main() {
       ),
       isTrue,
     );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('主题详情区分权限、资源与其他错误并按原 ID 重试', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    var status = 401;
+    final adapter = _TopicsAdapter(
+      status: (_) => status,
+      respond: (_) => status == 200
+          ? '{"topic":{"id":42,"title":"恢复的主题"},"posts":[]}'
+          : '{"error":{"code":"unavailable","message":"暂不可用"}}',
+    );
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: AppLocaleUtils.supportedLocales,
+          home: NodeLocTopicDetailPage(
+            topicId: 42,
+            createTransport: (language) => NodeLocApiTransport(
+              acceptLanguage: language,
+              session: session,
+              adapter: adapter,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('当前账号无权阅读此主题'), findsOneWidget);
+    for (final nextStatus in [403, 404, 500, 200]) {
+      status = nextStatus;
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      final expected = switch (status) {
+        403 => '当前账号无权阅读此主题',
+        404 => '主题不存在',
+        500 => '主题加载失败',
+        _ => '恢复的主题',
+      };
+      expect(find.text(expected), findsOneWidget);
+    }
+    expect(adapter.requests, hasLength(5));
+    expect(adapter.requests.map((request) => request.uri.path).toSet(), {
+      '/api/v1/topics/42',
+    });
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

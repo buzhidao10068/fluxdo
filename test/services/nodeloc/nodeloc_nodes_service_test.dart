@@ -6,12 +6,15 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/models/nodeloc_node.dart';
 import 'package:fluxdo/models/nodeloc_node_detail.dart';
+import 'package:fluxdo/models/nodeloc_topic_detail.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_directory_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_node_detail_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_nodes_service.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_topic_detail_controller.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_topic_detail_service.dart';
 
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.respond);
@@ -51,6 +54,155 @@ Map<String, Object?> _page(
 ]) => {'nodes': nodes, 'next_cursor': ?cursor};
 
 void main() {
+  test('主题详情按 ID 取首批帖子、权限和下一页游标', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return _json({
+        'topic': {'id': 42, 'title': 'NodeLoc 主题'},
+        'posts': [
+          {
+            'id': 501,
+            'post_number': 1,
+            'html': '<p>首帖</p>',
+            'author': 'alice',
+            'author_title': '开发者',
+          },
+          {'id': 502, 'post_number': 2, 'html': '<p>回复</p>'},
+        ],
+        'next_after': 2,
+        'permissions': {'reply': true, 'moderate': false},
+      });
+    });
+    addTearDown(transport.close);
+
+    final detail = await NodeLocTopicDetailService(transport).detail(42);
+
+    expect(requests.single.method, 'GET');
+    expect(requests.single.uri.path, '/api/v1/topics/42');
+    expect(detail.topic.title, 'NodeLoc 主题');
+    expect(detail.posts.map((post) => post.postNumber), [1, 2]);
+    expect(detail.posts.first.author, 'alice');
+    expect(detail.posts.first.html, '<p>首帖</p>');
+    expect(detail.nextAfter, 2);
+    expect(detail.permissions.reply, true);
+    expect(detail.permissions.moderate, false);
+  });
+
+  test('主题详情保留缺省游标和权限并拒绝不匹配身份与无效响应', () async {
+    final transport = _transport(
+      (_) async => _json({
+        'topic': {'id': 42, 'title': '公开主题'},
+        'posts': [
+          {'id': 501, 'post_number': 1, 'html': '<p>首帖</p>'},
+        ],
+      }),
+    );
+    addTearDown(transport.close);
+    final service = NodeLocTopicDetailService(transport);
+    final detail = await service.detail(42);
+    expect(detail.nextAfter, isNull);
+    expect(detail.permissions.reply, isNull);
+    await expectLater(service.detail(7), throwsFormatException);
+    await expectLater(service.detail(0), throwsArgumentError);
+    expect(
+      () => NodeLocTopicPermissions.fromJson({'reply': 'true'}),
+      throwsFormatException,
+    );
+  });
+
+  test('主题详情切换身份清除已显示旧权限并丢弃迟到响应', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 1, bearerToken: 'test-account');
+    final oldStarted = Completer<void>();
+    final oldResponse = Completer<ResponseBody>();
+    final anonymousStarted = Completer<void>();
+    final anonymousResponse = Completer<ResponseBody>();
+    final anonymousLoaded = Completer<void>();
+    final requests = <RequestOptions>[];
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: _Adapter((options) async {
+        requests.add(options);
+        if (requests.length == 2) {
+          oldStarted.complete();
+          return oldResponse.future;
+        }
+        if (!options.headers.containsKey('authorization')) {
+          anonymousStarted.complete();
+          return anonymousResponse.future;
+        }
+        return _json({
+          'topic': {'id': 42, 'title': '账号主题'},
+          'posts': [
+            {'id': 501, 'post_number': 1, 'html': '<p>账号首帖</p>'},
+          ],
+          'permissions': {'reply': true},
+        });
+      }),
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+    controller.addListener(() {
+      if (!controller.isLoading &&
+          controller.detail?.permissions.reply == false &&
+          !anonymousLoaded.isCompleted) {
+        anonymousLoaded.complete();
+      }
+    });
+
+    await controller.refresh();
+    expect(controller.detail?.topic.title, '账号主题');
+    expect(controller.detail?.permissions.reply, true);
+    final oldLoad = controller.refresh();
+    await oldStarted.future;
+    expect(requests.last.headers['authorization'], 'Bearer test-account');
+    session.setAnonymous();
+    expect(controller.detail, isNull);
+    expect(controller.error, isNull);
+    expect(controller.isLoading, isTrue);
+    await anonymousStarted.future;
+    await oldLoad;
+    expect(controller.detail, isNull);
+    expect(controller.error, isNull);
+    expect(controller.isLoading, isTrue);
+    anonymousResponse.complete(
+      _json({
+        'topic': {'id': 42, 'title': '公开主题'},
+        'posts': [
+          {'id': 502, 'post_number': 1, 'html': '<p>公开首帖</p>'},
+        ],
+        'permissions': {'reply': false},
+      }),
+    );
+    await anonymousLoaded.future;
+
+    oldResponse.complete(
+      _json({
+        'topic': {'id': 42, 'title': '迟到的账号主题'},
+        'posts': [
+          {'id': 503, 'post_number': 1, 'html': '<p>迟到的账号首帖</p>'},
+        ],
+        'permissions': {'reply': true},
+      }),
+    );
+    // 让已取消请求的适配器响应及其异步回调处理完毕。
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.detail?.topic.title, '公开主题');
+    expect(controller.detail?.permissions.reply, false);
+    expect(controller.detail?.posts.single.html, '<p>公开首帖</p>');
+    expect(controller.error, isNull);
+    expect(controller.isLoading, isFalse);
+    expect(requests.last.headers, isNot(contains('authorization')));
+  });
+
   test('节点详情按 slug 请求并保留规则、发帖要求和权限三态', () async {
     final requests = <RequestOptions>[];
     final transport = _transport((options) async {

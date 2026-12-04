@@ -22,6 +22,7 @@ import '../services/nodeloc/nodeloc_topics_service.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/topic/topic_card.dart';
 import 'nodeloc_directory_page.dart';
+import 'nodeloc_topic_detail_page.dart';
 import 'nodeloc_tags_page.dart';
 
 const _sortPreferenceKey = 'nodeloc_topics_sort';
@@ -310,16 +311,24 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             sliver: SliverList.builder(
               itemCount: _topics.topics.length,
-              itemBuilder: (context, index) => _TopicCard(
-                key: ValueKey(_topics.topics[index].id),
-                topic: _topics.topics[index],
-                onNodeTap: _topics.topics[index].nodeSlug == null
-                    ? null
-                    : () => _selectNode(
-                        _topics.topics[index].nodeSlug,
-                        _topics.topics[index].nodeName,
+              itemBuilder: (context, index) {
+                final topic = _topics.topics[index];
+                return _TopicCard(
+                  key: ValueKey(topic.id),
+                  topic: topic,
+                  onTap: () => Navigator.of(context).push(
+                    InteractionPageRoute(
+                      builder: (_) => NodeLocTopicDetailPage(
+                        topicId: topic.id,
+                        createTransport: widget.createTransport,
                       ),
-              ),
+                    ),
+                  ),
+                  onNodeTap: topic.nodeSlug == null
+                      ? null
+                      : () => _selectNode(topic.nodeSlug, topic.nodeName),
+                );
+              },
             ),
           ),
           SliverToBoxAdapter(
@@ -337,10 +346,11 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
 }
 
 class _TopicCard extends ConsumerWidget {
-  const _TopicCard({super.key, required this.topic, this.onNodeTap});
+  const _TopicCard({super.key, required this.topic, this.onNodeTap, this.onTap});
 
   final NodeLocTopic topic;
   final VoidCallback? onNodeTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -359,6 +369,7 @@ class _TopicCard extends ConsumerWidget {
       categoryMap: const {},
       categoryName: topic.nodeName ?? topic.nodeSlug,
       onCategoryTap: onNodeTap,
+      onTap: onTap,
       // 列表摘要直接展示，避免旧站摘要缓存和首帖补取参与 NodeLoc 首页。
       middleWidget: style.showExcerpt && excerpt.isNotEmpty
           ? Text(
