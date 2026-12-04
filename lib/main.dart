@@ -22,7 +22,7 @@ import 'package:window_manager/legacy.dart';
 
 import 'l10n/s.dart';
 import 'modules/mini_apps/mini_app_window_app.dart';
-import 'pages/nodeloc_directory_page.dart';
+import 'pages/nodeloc_topics_page.dart';
 import 'providers/locale_provider.dart';
 import 'providers/preferences_provider.dart';
 import 'providers/theme_provider.dart';
@@ -418,10 +418,9 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
     unawaited(FrameJankMonitor.persistSnapshot());
   }
 
-  Route<void> _directoryRoute() => InteractionPageRoute<void>(
+  Route<void> _homeRoute() => InteractionPageRoute<void>(
     settings: const RouteSettings(name: Navigator.defaultRouteName),
-    builder: (_) =>
-        NodeLocDirectoryPage(createTransport: widget.createTransport),
+    builder: (_) => NodeLocTopicsPage(createTransport: widget.createTransport),
   );
 
   @override
@@ -482,11 +481,11 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
                 EscFallbackObserver(),
               ],
               title: context.l10n.category_nodeLocTitle,
-              // 固定站点模式忽略外部社区链接，只创建节点目录路由。
-              onGenerateInitialRoutes: (_) => [_directoryRoute()],
+              // 固定站点模式忽略外部社区链接，只创建话题首页路由。
+              onGenerateInitialRoutes: (_) => [_homeRoute()],
               onGenerateRoute: (settings) =>
                   settings.name == Navigator.defaultRouteName
-                  ? _directoryRoute()
+                  ? _homeRoute()
                   : null,
               locale: TranslationProvider.of(context).flutterLocale,
               localizationsDelegates: GlobalMaterialLocalizations.delegates,

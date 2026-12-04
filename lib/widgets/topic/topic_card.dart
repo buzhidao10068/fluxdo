@@ -249,6 +249,9 @@ class TopicCard extends ConsumerWidget {
   /// 由列表层提供时，避免每张卡片各自订阅分类 Provider。
   final Map<int, Category>? categoryMap;
 
+  /// 独立数据源提供的节点名称，直接用于卡片元信息。
+  final String? categoryName;
+
   /// 头像右侧元信息区的可用宽度。首页预先计算后传入，可跳过
   /// Sliver 布局阶段的逐卡 LayoutBuilder 二次构建。
   final double? statsAvailableWidth;
@@ -266,6 +269,7 @@ class TopicCard extends ConsumerWidget {
     this.middleWidget,
     this.messageStyle = false,
     this.categoryMap,
+    this.categoryName,
     this.statsAvailableWidth,
   });
 
@@ -843,9 +847,10 @@ class TopicCard extends ConsumerWidget {
     bool dim = false,
   }) {
     final tags = showTags ? topic.tags : const <Tag>[];
-    if (category == null && tags.isEmpty) return null;
+    if (category == null && categoryName == null && tags.isEmpty) return null;
     return CategoryTagsLine(
       category: category,
+      categoryName: categoryName,
       tags: tags,
       metaColor: metaColor,
       opacityFactor: dim ? 0.55 : 1.0,

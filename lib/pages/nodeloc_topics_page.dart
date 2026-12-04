@@ -1,0 +1,234 @@
+import 'dart:async';
+
+import 'package:app_icons/app_icons.dart';
+import 'package:common_ui/common_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:m3e_ui/m3e_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/s.dart';
+import '../models/nodeloc_topic.dart';
+import '../providers/preferences_provider.dart';
+import '../services/nodeloc/nodeloc_api_transport.dart';
+import '../services/nodeloc/nodeloc_session.dart';
+import '../services/nodeloc/nodeloc_site_config.dart';
+import '../services/nodeloc/nodeloc_topics_controller.dart';
+import '../services/nodeloc/nodeloc_topics_service.dart';
+import '../widgets/common/paged_list_footer.dart';
+import '../widgets/topic/topic_card.dart';
+import 'nodeloc_directory_page.dart';
+
+/// 首页使用 NodeLoc 默认的最后活动排序。
+class NodeLocTopicsPage extends StatefulWidget {
+  const NodeLocTopicsPage({super.key, this.createTransport});
+
+  /// 页面关闭创建的 transport，工厂提供的会话由调用方管理。
+  final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
+
+  @override
+  State<NodeLocTopicsPage> createState() => _NodeLocTopicsPageState();
+}
+
+class _NodeLocTopicsPageState extends State<NodeLocTopicsPage> {
+  final _scroll = ScrollController();
+  NodeLocSession? _ownedSession;
+  late NodeLocApiTransport _transport;
+  late NodeLocTopicsController _topics;
+  String? _acceptLanguage;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_loadMoreIfNeeded);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final language = Localizations.localeOf(context).toLanguageTag();
+    if (language != _acceptLanguage) _replaceTopics(language);
+  }
+
+  @override
+  void didUpdateWidget(covariant NodeLocTopicsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.createTransport != widget.createTransport) {
+      _replaceTopics(_acceptLanguage!);
+    }
+  }
+
+  void _replaceTopics(String language) {
+    _closeTopics();
+    final createTransport = widget.createTransport;
+    _transport = createTransport != null
+        ? createTransport(language)
+        : NodeLocApiTransport(
+            acceptLanguage: language,
+            session: _ownedSession = NodeLocSession(
+              NodeLocSiteConfig.production,
+            ),
+          );
+    _acceptLanguage = language;
+    _topics = NodeLocTopicsController(NodeLocTopicsService(_transport));
+    unawaited(_topics.refresh());
+  }
+
+  void _closeTopics() {
+    if (_acceptLanguage == null) return;
+    _topics.dispose();
+    _transport.close(force: true);
+    _ownedSession?.dispose();
+    _ownedSession = null;
+  }
+
+  void _loadMoreIfNeeded() {
+    if (_scroll.hasClients &&
+        _scroll.position.extentAfter < 400 &&
+        !_topics.isLoading &&
+        !_topics.loadMoreFailed) {
+      unawaited(_topics.loadMore());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _closeTopics();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _topics,
+    builder: (context, _) => Scaffold(
+      backgroundColor: PageBackgroundScope.contentColor(
+        context,
+        Theme.of(context).scaffoldBackgroundColor,
+      ),
+      appBar: AppBar(
+        title: Text(context.l10n.category_nodeLocTitle),
+        actions: [
+          IconButton(
+            tooltip: context.l10n.category_searchNodes,
+            icon: const Icon(Symbols.account_tree_rounded),
+            onPressed: () => Navigator.of(context).push(
+              InteractionPageRoute(
+                builder: (_) => NodeLocDirectoryPage(
+                  createTransport: widget.createTransport,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: context.l10n.common_refresh,
+            icon: const Icon(Symbols.refresh_rounded),
+            onPressed: _topics.isLoading ? null : _topics.refresh,
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: M3eRefreshIndicator(
+          onRefresh: _topics.refresh,
+          child: AppLoadingSwitcher(
+            identity: _topics.identity,
+            loading: _topics.isLoading,
+            loadingBuilder: (_) =>
+                const Center(child: LoadingSpinner.standard()),
+            child: _buildResults(context),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildResults(BuildContext context) {
+    // 首屏不足一屏时继续消费游标，分页失败后等待用户重试。
+    final controller = _topics;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(controller, _topics)) _loadMoreIfNeeded();
+    });
+    final Widget? placeholder = _topics.initialFailed
+        ? AppEmptyState(
+            icon: const Icon(Symbols.error_outline_rounded),
+            title: context.l10n.common_loadFailed,
+            action: FilledButton(
+              onPressed: _topics.refresh,
+              child: Text(context.l10n.common_retry),
+            ),
+          )
+        : _topics.topics.isEmpty && !_topics.hasMore
+        ? AppEmptyState(
+            icon: const Icon(Symbols.article_rounded),
+            title: context.l10n.topics_noTopics,
+          )
+        : null;
+    return CustomScrollView(
+      key: ObjectKey(_topics.identity),
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        if (placeholder != null)
+          SliverFillRemaining(hasScrollBody: false, child: placeholder)
+        else ...[
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            sliver: SliverList.builder(
+              itemCount: _topics.topics.length,
+              itemBuilder: (context, index) => _TopicCard(
+                key: ValueKey(_topics.topics[index].id),
+                topic: _topics.topics[index],
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: PagedListFooter(
+              hasMore: _topics.hasMore,
+              isLoadingMore: _topics.isLoadingMore,
+              isLoadMoreFailed: _topics.loadMoreFailed,
+              onRetry: _topics.loadMore,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TopicCard extends ConsumerWidget {
+  const _TopicCard({super.key, required this.topic});
+
+  final NodeLocTopic topic;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final style = ref.watch(
+      preferencesProvider.select((p) => p.topicCardStyle),
+    );
+    final fontScale = ref.watch(
+      preferencesProvider.select((p) => p.contentFontScale),
+    );
+    final cardTopic = topic.toCardTopic();
+    final isFullyRead =
+        topic.unreadCount == 0 && topic.lastReadPostNumber != null;
+    final excerpt = topic.excerpt?.trim() ?? '';
+    return TopicCard(
+      topic: cardTopic,
+      categoryMap: const {},
+      categoryName: topic.nodeName ?? topic.nodeSlug,
+      // 列表摘要直接展示，避免旧站摘要缓存和首帖补取参与 NodeLoc 首页。
+      middleWidget: style.showExcerpt && excerpt.isNotEmpty
+          ? Text(
+              excerpt,
+              maxLines: style.maxCollapsedLines,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontSize: 13 * fontScale,
+                height: 1.45,
+                color: Theme.of(context).colorScheme.onSurfaceVariant
+                    .withValues(alpha: isFullyRead ? 0.7 : 1),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
+  }
+}

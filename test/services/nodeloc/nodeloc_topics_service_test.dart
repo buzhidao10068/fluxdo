@@ -1,0 +1,320 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxdo/models/nodeloc_topic.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_topics_controller.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_topics_service.dart';
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.respond);
+
+  final Future<ResponseBody> Function(RequestOptions options) respond;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? body, [
+    Future<void>? cancelFuture,
+  ]) => respond(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _page(List<Map<String, Object?>> topics, [String? cursor]) =>
+    ResponseBody.fromString(
+      jsonEncode({'topics': topics, 'next_cursor': cursor}),
+      200,
+    );
+
+NodeLocApiTransport _transport(
+  Future<ResponseBody> Function(RequestOptions options) respond,
+) => NodeLocApiTransport(
+  apiBaseUrl: 'https://www.nodeloc.com/api/v1',
+  acceptLanguage: 'zh-CN',
+  adapter: _Adapter(respond),
+);
+
+void main() {
+  test('真实列表字段投影到卡片，保留作者、节点和活动时间', () {
+    final topic = NodeLocTopic.fromJson({
+      'id': 120571,
+      'title': '有一个vps想出手了, 有想要的嘛',
+      'excerpt': '在 cloudcone 买的 VPS',
+      'node_slug': 'vps',
+      'node_name': 'VPS',
+      'author': 'Trevor_Philips',
+      'author_id': 58315,
+      'author_avatar': 'https://static.nodeloc.com/original/avatar.jpg',
+      'reply_count': 4,
+      'views': 96,
+      'created_at': '2026-12-03T17:07:29.218741+08:00',
+      'last_posted_at': '2026-12-03T19:51:16.958032+08:00',
+      'tags': ['vps'],
+      'closed': false,
+      'pinned': true,
+      'unread_count': 2,
+      'last_read_post_number': 3,
+    });
+    final card = topic.toCardTopic();
+
+    expect(topic.nodeSlug, 'vps');
+    expect(topic.nodeName, 'VPS');
+    expect(card.id, 120571);
+    expect(card.title, topic.title);
+    expect(card.excerpt, '在 cloudcone 买的 VPS');
+    expect(card.replyCount, 4);
+    expect(card.postsCount, 5);
+    expect(card.views, 96);
+    expect(card.posters.single.userId, 58315);
+    expect(card.posters.single.user?.displayName, 'Trevor_Philips');
+    expect(
+      card.posters.single.user?.getAvatarUrl(),
+      'https://static.nodeloc.com/original/avatar.jpg',
+    );
+    expect(
+      card.createdAt?.toUtc(),
+      DateTime.utc(2026, 12, 3, 9, 7, 29, 218, 741),
+    );
+    expect(
+      card.lastPostedAt?.toUtc(),
+      DateTime.utc(2026, 12, 3, 11, 51, 16, 958, 32),
+    );
+    expect(card.tags.single.name, 'vps');
+    expect(card.pinned, isTrue);
+    expect(card.unread, 2);
+    expect(card.lastReadPostNumber, 3);
+  });
+
+  test('可选字段缺失、空值或类型异常时安全降级，活动时间回退创建时间', () {
+    final topic = NodeLocTopic.fromJson({
+      'id': 1,
+      'title': null,
+      'author_avatar': null,
+      'author': 7,
+      'reply_count': -1,
+      'views': '9',
+      'tags': ['vps', null, 2],
+      'created_at': '2026-12-03T17:07:29+08:00',
+      'last_posted_at': 'invalid',
+      'unread_count': null,
+    });
+    final card = topic.toCardTopic();
+    expect(topic.title, '');
+    expect(topic.author, isNull);
+    expect(topic.authorAvatar, isNull);
+    expect(topic.replyCount, 0);
+    expect(topic.views, 0);
+    expect(topic.tags, ['vps']);
+    expect(card.lastPostedAt, topic.createdAt);
+    expect(card.posters.single.user?.getAvatarUrl(), '');
+    expect(card.unread, 0);
+    expect(NodeLocTopic.fromJson({'id': 2}).toCardTopic().lastPostedAt, isNull);
+  });
+
+  test('无效话题身份、列表信封和游标类型报告解析错误', () {
+    for (final json in <Object?>[
+      null,
+      {},
+      {'topics': null},
+      {
+        'topics': [1],
+      },
+      {
+        'topics': [
+          {'id': '1'},
+        ],
+      },
+      {
+        'topics': [
+          {'id': 0},
+        ],
+      },
+      {'topics': [], 'next_cursor': 7},
+    ]) {
+      expect(() => NodeLocTopicPage.fromJson(json), throwsFormatException);
+    }
+    expect(NodeLocTopicPage.fromJson({'topics': []}).nextCursor, isNull);
+  });
+
+  test('默认排序不传排序或页码，仅原样透传返回游标，按 ID 保序去重', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return requests.length == 1
+          ? _page([
+              {'id': 2, 'title': '先返回'},
+              {'id': 1, 'title': '后返回'},
+            ], 'opaque +/cursor==')
+          : _page([
+              {'id': 1, 'title': '更新标题'},
+              {'id': 3, 'title': '下一页'},
+            ], 'opaque +/cursor==');
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(NodeLocTopicsService(transport));
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    await controller.loadMore();
+    await controller.loadMore();
+
+    expect(requests.map((request) => request.method), ['GET', 'GET']);
+    expect(requests.map((request) => request.uri.path).toSet(), {
+      '/api/v1/topics',
+    });
+    expect(requests.map((request) => request.uri.queryParameters), [
+      <String, String>{},
+      {'cursor': 'opaque +/cursor=='},
+    ]);
+    expect(controller.topics.map((topic) => topic.id), [2, 1, 3]);
+    expect(controller.topics[1].title, '更新标题');
+    expect(controller.hasMore, isFalse);
+  });
+
+  test('首屏失败可刷新，分页失败保留列表与游标以供重试', () async {
+    var calls = 0;
+    final transport = _transport((_) async {
+      calls++;
+      if (calls == 1 || calls == 3) {
+        return ResponseBody.fromString('unavailable', 503);
+      }
+      return calls == 2
+          ? _page([
+              {'id': 1},
+            ], 'next')
+          : _page([
+              {'id': 2},
+            ], '');
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(NodeLocTopicsService(transport));
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    expect(controller.initialFailed, isTrue);
+    expect(controller.isLoading, isFalse);
+    await controller.refresh();
+    expect(controller.initialFailed, isFalse);
+    await controller.loadMore();
+    expect(controller.loadMoreFailed, isTrue);
+    expect(controller.topics.single.id, 1);
+    expect(controller.hasMore, isTrue);
+    await controller.loadMore();
+    expect(controller.loadMoreFailed, isFalse);
+    expect(controller.topics.map((topic) => topic.id), [1, 2]);
+    expect(controller.hasMore, isFalse);
+  });
+
+  for (final oldIsPagination in [false, true]) {
+    test('刷新废弃旧${oldIsPagination ? '分页' : '首屏'}请求并禁止重复分页', () async {
+      final oldStarted = Completer<void>();
+      final oldResponse = Completer<ResponseBody>();
+      var calls = 0;
+      final transport = _transport((options) async {
+        calls++;
+        if (oldIsPagination && calls == 1) {
+          return _page([
+            {'id': 1},
+          ], 'old-next');
+        }
+        if (calls == (oldIsPagination ? 2 : 1)) {
+          oldStarted.complete();
+          return oldResponse.future;
+        }
+        return _page([
+          {'id': 3},
+        ], 'new-next');
+      });
+      addTearDown(transport.close);
+      final controller = NodeLocTopicsController(
+        NodeLocTopicsService(transport),
+      );
+      addTearDown(controller.dispose);
+      if (oldIsPagination) await controller.refresh();
+      final oldLoad = oldIsPagination
+          ? controller.loadMore()
+          : controller.refresh();
+      await oldStarted.future;
+      await controller.loadMore();
+      expect(calls, oldIsPagination ? 2 : 1);
+      final identity = controller.identity;
+      final refresh = controller.refresh();
+      expect(controller.topics, isEmpty);
+      expect(controller.hasMore, isFalse);
+      expect(controller.identity, isNot(same(identity)));
+      await refresh;
+      oldResponse.complete(
+        _page([
+          {'id': 2},
+        ], 'stale-next'),
+      );
+      await oldLoad;
+      expect(controller.topics.single.id, 3);
+      expect(controller.hasMore, isTrue);
+      expect(controller.isLoading, isFalse);
+    });
+  }
+
+  test('切换账号立即清除旧话题和游标，迟到分页不能污染匿名列表', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 1, bearerToken: 'test-account');
+    final oldStarted = Completer<void>();
+    final oldResponse = Completer<ResponseBody>();
+    final anonymousLoaded = Completer<void>();
+    final requests = <RequestOptions>[];
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: _Adapter((options) async {
+        requests.add(options);
+        if (options.uri.queryParameters['cursor'] == 'member-next') {
+          oldStarted.complete();
+          return oldResponse.future;
+        }
+        return options.headers.containsKey('authorization')
+            ? _page([
+                {'id': 1},
+              ], 'member-next')
+            : _page([
+                {'id': 3},
+              ]);
+      }),
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(NodeLocTopicsService(transport));
+    addTearDown(controller.dispose);
+    controller.addListener(() {
+      if (!controller.isLoading &&
+          controller.topics.firstOrNull?.id == 3 &&
+          !anonymousLoaded.isCompleted) {
+        anonymousLoaded.complete();
+      }
+    });
+
+    await controller.refresh();
+    final oldLoad = controller.loadMore();
+    await oldStarted.future;
+    session.setAnonymous();
+    expect(controller.topics, isEmpty);
+    expect(controller.hasMore, isFalse);
+    await anonymousLoaded.future;
+    oldResponse.complete(
+      _page([
+        {'id': 2},
+      ], 'stale-next'),
+    );
+    await oldLoad;
+    expect(controller.topics.single.id, 3);
+    expect(controller.hasMore, isFalse);
+    expect(requests.last.headers, isNot(contains('authorization')));
+    expect(requests.last.uri.queryParameters, isEmpty);
+  });
+}

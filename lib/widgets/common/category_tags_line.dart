@@ -13,6 +13,7 @@ import '../../utils/color_utils.dart';
 /// - 标签:统一使用 "#" 前缀
 class CategoryTagsLine extends StatelessWidget {
   final Category? category;
+  final String? categoryName;
   final List<Tag> tags;
   final Color metaColor;
 
@@ -25,6 +26,7 @@ class CategoryTagsLine extends StatelessWidget {
   const CategoryTagsLine({
     super.key,
     this.category,
+    this.categoryName,
     this.tags = const [],
     required this.metaColor,
     this.opacityFactor = 1.0,
@@ -43,10 +45,11 @@ class CategoryTagsLine extends StatelessWidget {
     // 进入占位子节点布局。统一改为独立色块 + 纯 TextSpan 标签。
     final spans = <InlineSpan>[];
     final category = this.category;
-    if (category != null) {
+    final name = category?.name ?? categoryName;
+    if (name != null) {
       spans.add(
         TextSpan(
-          text: category.name,
+          text: name,
           style: const TextStyle(fontWeight: FontWeight.w500),
         ),
       );
