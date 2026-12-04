@@ -4,11 +4,14 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:common_ui/common_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:fluxdo/l10n/s.dart';
 import 'package:fluxdo/main.dart';
+import 'package:fluxdo/models/nodeloc_topic.dart';
+import 'package:fluxdo/pages/nodeloc_directory_page.dart';
 import 'package:fluxdo/pages/nodeloc_topics_page.dart';
 import 'package:fluxdo/providers/theme_provider.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
@@ -18,9 +21,10 @@ import 'package:fluxdo/utils/platform_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TopicsAdapter implements HttpClientAdapter {
-  _TopicsAdapter({this.response = '{"topics":[]}'});
+  _TopicsAdapter({this.response = '{"topics":[]}', this.respond});
 
   final String response;
+  final String Function(RequestOptions)? respond;
   final requests = <RequestOptions>[];
   bool closed = false;
 
@@ -31,7 +35,7 @@ class _TopicsAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    return ResponseBody.fromString(response, 200);
+    return ResponseBody.fromString(respond?.call(options) ?? response, 200);
   }
 
   @override
@@ -39,6 +43,155 @@ class _TopicsAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  testWidgets('首页排序菜单切换、分页、刷新和重新打开保留选择', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _TopicsAdapter(
+      respond: (options) {
+        if (options.uri.queryParameters['sort'] != 'fresh') {
+          return '{"topics":[{"id":1,"title":"最后活动主题"}]}';
+        }
+        if (options.uri.queryParameters.containsKey('cursor')) {
+          return '{"topics":[{"id":2,"title":"最新创建主题"}]}';
+        }
+        return '{"topics":[],"next_cursor":"fresh+/=cursor"}';
+      },
+    );
+    NodeLocApiTransport createTransport(String language) => NodeLocApiTransport(
+      acceptLanguage: language,
+      session: session,
+      adapter: adapter,
+    );
+    Widget app() => ProviderScope(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      child: MainApp(createTransport: createTransport),
+    );
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(adapter.requests.single.uri.queryParameters, isEmpty);
+    expect(find.text('最后活动主题', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.byTooltip('主题排序'));
+    await tester.pumpAndSettle();
+    expect(find.text('按最后活动'), findsOneWidget);
+    await tester.tap(find.text('按创建时间最新'));
+    await tester.pumpAndSettle();
+    expect(find.text('最后活动主题', findRichText: true), findsNothing);
+    expect(find.text('最新创建主题', findRichText: true), findsOneWidget);
+    expect(prefs.getString('nodeloc_topics_sort'), 'fresh');
+    expect(adapter.requests.map((request) => request.uri.queryParameters), [
+      <String, String>{},
+      {'sort': 'fresh'},
+      {'sort': 'fresh', 'cursor': 'fresh+/=cursor'},
+    ]);
+
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests[3].uri.queryParameters, {'sort': 'fresh'});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    final requestsBeforeReopen = adapter.requests.length;
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(adapter.requests[requestsBeforeReopen].uri.queryParameters, {
+      'sort': 'fresh',
+    });
+    final menu = tester
+        .widget<SwipeDismissiblePopupMenuButton<NodeLocTopicSort>>(
+          find.byType(SwipeDismissiblePopupMenuButton<NodeLocTopicSort>),
+        );
+    expect(menu.initialValue, NodeLocTopicSort.fresh);
+
+    await tester.tap(find.byTooltip('主题排序'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按最后活动'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.queryParameters, isEmpty);
+    expect(prefs.getString('nodeloc_topics_sort'), 'activity');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('首页恢复 fresh 后语言和 transport 重建仍保留排序，节点页返回保持选择', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({'nodeloc_topics_sort': 'fresh'});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    addTearDown(() => LocaleSettings.setLocale(AppLocale.zh));
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final firstAdapter = _TopicsAdapter();
+    final secondAdapter = _TopicsAdapter(
+      respond: (options) {
+        return options.uri.path.endsWith('/nodes')
+            ? '{"nodes":[]}'
+            : '{"topics":[]}';
+      },
+    );
+    NodeLocApiTransport firstTransport(String language) => NodeLocApiTransport(
+      acceptLanguage: language,
+      session: session,
+      adapter: firstAdapter,
+    );
+    NodeLocApiTransport secondTransport(String language) => NodeLocApiTransport(
+      acceptLanguage: language,
+      session: session,
+      adapter: secondAdapter,
+    );
+    Widget app(NodeLocApiTransport Function(String) factory) => ProviderScope(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      child: TranslationProvider(
+        child: Builder(
+          builder: (context) => MaterialApp(
+            locale: TranslationProvider.of(context).flutterLocale,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicsPage(createTransport: factory),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(app(firstTransport));
+    await tester.pumpAndSettle();
+    expect(firstAdapter.requests.single.uri.queryParameters, {'sort': 'fresh'});
+    await tester.pumpWidget(app(secondTransport));
+    await tester.pumpAndSettle();
+    expect(firstAdapter.closed, isTrue);
+    expect(secondAdapter.requests.single.uri.queryParameters, {
+      'sort': 'fresh',
+    });
+
+    await tester.tap(find.byTooltip('搜索节点'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NodeLocDirectoryPage), findsOneWidget);
+    expect(secondAdapter.requests.last.uri.path, '/api/v1/nodes');
+    Navigator.of(tester.element(find.byType(NodeLocDirectoryPage))).pop();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<SwipeDismissiblePopupMenuButton<NodeLocTopicSort>>(
+            find.byType(SwipeDismissiblePopupMenuButton<NodeLocTopicSort>),
+          )
+          .initialValue,
+      NodeLocTopicSort.fresh,
+    );
+
+    LocaleSettings.setLocale(AppLocale.en);
+    await tester.pumpAndSettle();
+    expect(secondAdapter.requests.last.uri.queryParameters, {'sort': 'fresh'});
+    expect(secondAdapter.requests.last.headers['accept-language'], 'en');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('首页卡片显示作者、节点、统计和接口摘要，开启摘要补取也只请求话题列表', (tester) async {
     PlatformUtils.debugDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugDesktopOverride = null);

@@ -8,7 +8,10 @@ import 'nodeloc_topics_service.dart';
 
 /// 刷新和会话切换废弃此前请求，分页仅使用服务端返回的游标。
 final class NodeLocTopicsController extends ChangeNotifier {
-  NodeLocTopicsController(this._service) {
+  NodeLocTopicsController(
+    this._service, {
+    this._sort = NodeLocTopicSort.activity,
+  }) {
     _service.session?.addListener(_onSessionChanged);
   }
 
@@ -22,14 +25,22 @@ final class NodeLocTopicsController extends ChangeNotifier {
   bool _isLoading = true;
   bool _initialFailed = false;
   bool _loadMoreFailed = false;
+  NodeLocTopicSort _sort;
 
   List<NodeLocTopic> get topics => _topics;
+  NodeLocTopicSort get sort => _sort;
   Object get identity => _identity;
   bool get isLoading => _isLoading;
   bool get initialFailed => _initialFailed;
   bool get loadMoreFailed => _loadMoreFailed;
   bool get hasMore => _nextCursor != null;
   bool get isLoadingMore => _request != null && hasMore;
+
+  Future<void> setSort(NodeLocTopicSort sort) {
+    if (_sort == sort) return Future<void>.value();
+    _sort = sort;
+    return refresh();
+  }
 
   Future<void> refresh() {
     _invalidateRequests();
@@ -68,6 +79,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
     notifyListeners();
     try {
       final page = await _service.list(
+        sort: _sort,
         cursor: cursor,
         scope: scope,
         cancelToken: request,

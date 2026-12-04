@@ -178,6 +178,149 @@ void main() {
     expect(controller.hasMore, isFalse);
   });
 
+  test('fresh 排序切换清空状态，首屏和后续分页保持排序与服务端游标', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return requests.length == 1
+          ? _page([
+              {'id': 1},
+            ], 'activity-next')
+          : requests.length == 2
+          ? _page([
+              {'id': 2},
+            ], 'fresh-next')
+          : _page([
+              {'id': 3},
+            ]);
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(NodeLocTopicsService(transport));
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    await controller.setSort(NodeLocTopicSort.fresh);
+    expect(controller.topics.map((topic) => topic.id), [2]);
+    await controller.loadMore();
+
+    expect(requests.map((request) => request.uri.queryParameters), [
+      <String, String>{},
+      {'sort': 'fresh'},
+      {'sort': 'fresh', 'cursor': 'fresh-next'},
+    ]);
+    expect(controller.topics.map((topic) => topic.id), [2, 3]);
+    expect(controller.sort, NodeLocTopicSort.fresh);
+  });
+
+  test('切换排序后迟到首屏与分页响应都不能污染新排序结果', () async {
+    for (final oldIsPagination in [false, true]) {
+      final oldStarted = Completer<void>();
+      final oldResponse = Completer<ResponseBody>();
+      var calls = 0;
+      final transport = _transport((options) async {
+        calls++;
+        if (oldIsPagination && calls == 1) {
+          return _page([
+            {'id': 1},
+          ], 'activity-next');
+        }
+        if (calls == (oldIsPagination ? 2 : 1)) {
+          oldStarted.complete();
+          return oldResponse.future;
+        }
+        return _page([
+          {'id': 3},
+        ], 'fresh-next');
+      });
+      addTearDown(transport.close);
+      final controller = NodeLocTopicsController(
+        NodeLocTopicsService(transport),
+      );
+      addTearDown(controller.dispose);
+      if (oldIsPagination) await controller.refresh();
+      final oldLoad = oldIsPagination
+          ? controller.loadMore()
+          : controller.refresh();
+      await oldStarted.future;
+      final switched = controller.setSort(NodeLocTopicSort.fresh);
+      await switched;
+      oldResponse.complete(
+        _page([
+          {'id': 2},
+        ], 'stale-next'),
+      );
+      await oldLoad;
+      expect(controller.topics.map((topic) => topic.id), [3]);
+      expect(controller.sort, NodeLocTopicSort.fresh);
+      expect(controller.hasMore, isTrue);
+    }
+  });
+
+  test('同一排序的刷新与重试保留 fresh 参数', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return requests.length == 1
+          ? ResponseBody.fromString('unavailable', 503)
+          : _page([
+              {'id': 1},
+            ], 'next');
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(
+      NodeLocTopicsService(transport),
+      sort: NodeLocTopicSort.fresh,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    expect(controller.initialFailed, isTrue);
+    await controller.refresh();
+
+    expect(requests, hasLength(2));
+    expect(
+      requests.map((request) => request.uri.queryParameters),
+      everyElement({'sort': 'fresh'}),
+    );
+    expect(controller.sort, NodeLocTopicSort.fresh);
+  });
+
+  test('fresh 分页失败重试保留排序和服务端游标', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return switch (requests.length) {
+        1 => _page([
+          {'id': 1},
+        ], 'fresh-next'),
+        2 => ResponseBody.fromString('unavailable', 503),
+        _ => _page([
+          {'id': 2},
+        ]),
+      };
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(
+      NodeLocTopicsService(transport),
+      sort: NodeLocTopicSort.fresh,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    await controller.loadMore();
+    expect(controller.loadMoreFailed, isTrue);
+    expect(controller.topics.map((topic) => topic.id), [1]);
+    await controller.loadMore();
+
+    expect(requests.map((request) => request.uri.queryParameters), [
+      {'sort': 'fresh'},
+      {'sort': 'fresh', 'cursor': 'fresh-next'},
+      {'sort': 'fresh', 'cursor': 'fresh-next'},
+    ]);
+    expect(controller.topics.map((topic) => topic.id), [1, 2]);
+    expect(controller.sort, NodeLocTopicSort.fresh);
+  });
+
   test('首屏失败可刷新，分页失败保留列表与游标以供重试', () async {
     var calls = 0;
     final transport = _transport((_) async {

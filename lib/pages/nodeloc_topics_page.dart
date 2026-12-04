@@ -5,10 +5,12 @@ import 'package:common_ui/common_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_topic.dart';
 import '../providers/preferences_provider.dart';
+import '../providers/theme_provider.dart' show sharedPreferencesProvider;
 import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
@@ -18,28 +20,36 @@ import '../widgets/common/paged_list_footer.dart';
 import '../widgets/topic/topic_card.dart';
 import 'nodeloc_directory_page.dart';
 
-/// 首页使用 NodeLoc 默认的最后活动排序。
-class NodeLocTopicsPage extends StatefulWidget {
+const _sortPreferenceKey = 'nodeloc_topics_sort';
+
+/// 首页支持最后活动排序和按创建时间排序，并保存用户选择。
+class NodeLocTopicsPage extends ConsumerStatefulWidget {
   const NodeLocTopicsPage({super.key, this.createTransport});
 
   /// 页面关闭创建的 transport，工厂提供的会话由调用方管理。
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
 
   @override
-  State<NodeLocTopicsPage> createState() => _NodeLocTopicsPageState();
+  ConsumerState<NodeLocTopicsPage> createState() => _NodeLocTopicsPageState();
 }
 
-class _NodeLocTopicsPageState extends State<NodeLocTopicsPage> {
+class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
   final _scroll = ScrollController();
   NodeLocSession? _ownedSession;
   late NodeLocApiTransport _transport;
   late NodeLocTopicsController _topics;
   String? _acceptLanguage;
+  late final SharedPreferences _preferences;
+  late NodeLocTopicSort _sort;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_loadMoreIfNeeded);
+    _preferences = ref.read(sharedPreferencesProvider);
+    _sort = NodeLocTopicSort.fromString(
+      _preferences.getString(_sortPreferenceKey),
+    );
   }
 
   @override
@@ -69,7 +79,10 @@ class _NodeLocTopicsPageState extends State<NodeLocTopicsPage> {
             ),
           );
     _acceptLanguage = language;
-    _topics = NodeLocTopicsController(NodeLocTopicsService(_transport));
+    _topics = NodeLocTopicsController(
+      NodeLocTopicsService(_transport),
+      sort: _sort,
+    );
     unawaited(_topics.refresh());
   }
 
@@ -108,6 +121,26 @@ class _NodeLocTopicsPageState extends State<NodeLocTopicsPage> {
       appBar: AppBar(
         title: Text(context.l10n.category_nodeLocTitle),
         actions: [
+          SwipeDismissiblePopupMenuButton<NodeLocTopicSort>(
+            tooltip: context.l10n.nodeLoc_topicsSortTooltip,
+            icon: const Icon(Symbols.sort_rounded),
+            initialValue: _topics.sort,
+            onSelected: (sort) {
+              _sort = sort;
+              unawaited(_preferences.setString(_sortPreferenceKey, sort.name));
+              unawaited(_topics.setSort(sort));
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: NodeLocTopicSort.activity,
+                child: Text(context.l10n.nodeLoc_topicsSortActivity),
+              ),
+              PopupMenuItem(
+                value: NodeLocTopicSort.fresh,
+                child: Text(context.l10n.nodeLoc_topicsSortFresh),
+              ),
+            ],
+          ),
           IconButton(
             tooltip: context.l10n.category_searchNodes,
             icon: const Icon(Symbols.account_tree_rounded),

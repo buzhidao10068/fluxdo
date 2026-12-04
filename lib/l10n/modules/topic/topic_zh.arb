@@ -352,6 +352,9 @@
       }
     }
   },
+  "nodeLoc_topicsSortTooltip": "主题排序",
+  "nodeLoc_topicsSortActivity": "按最后活动",
+  "nodeLoc_topicsSortFresh": "按创建时间最新",
   "topics_dismissConfirmTitle": "忽略确认",
   "topics_jump": "跳转",
   "topics_jumpToTopic": "跳转到话题",

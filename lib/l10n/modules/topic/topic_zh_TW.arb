@@ -327,6 +327,9 @@
       }
     }
   },
+  "nodeLoc_topicsSortTooltip": "主題排序",
+  "nodeLoc_topicsSortActivity": "按最後活動",
+  "nodeLoc_topicsSortFresh": "按建立時間最新",
   "topics_dismissConfirmTitle": "忽略確認",
   "topics_jump": "跳轉",
   "topics_jumpToTopic": "跳轉到話題",

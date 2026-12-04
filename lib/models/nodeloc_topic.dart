@@ -1,6 +1,23 @@
 import '../utils/time_utils.dart';
 import 'topic.dart';
 
+/// NodeLoc 主题列表支持的排序，默认按最后活动，fresh 按创建时间。
+enum NodeLocTopicSort {
+  activity,
+  fresh;
+
+  String? get queryValue => switch (this) {
+    activity => null,
+    fresh => 'fresh',
+  };
+
+  static NodeLocTopicSort fromString(String? value) =>
+      NodeLocTopicSort.values.firstWhere(
+        (sort) => sort.name == value,
+        orElse: () => NodeLocTopicSort.activity,
+      );
+}
+
 /// NodeLoc 原生话题列表字段，节点身份保留 slug。
 final class NodeLocTopic {
   const NodeLocTopic({
