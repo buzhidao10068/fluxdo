@@ -54,6 +54,181 @@ Map<String, Object?> _page(
 ]) => {'nodes': nodes, 'next_cursor': ?cursor};
 
 void main() {
+  test('主题详情 after 分页参数、重复帖子去重、末页及重试', () async {
+    final requests = <RequestOptions>[];
+    var failNext = true;
+    final transport = _transport((options) async {
+      requests.add(options);
+      if (options.queryParameters['after'] == 2 && failNext) {
+        failNext = false;
+        return ResponseBody.fromString(
+          '{"error":{"code":"unavailable"}}',
+          503,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      }
+      final after = options.queryParameters['after'];
+      return _json({
+        'topic': {'id': 42, 'title': 'NodeLoc 主题'},
+        'posts': after == null
+            ? [
+                {'id': 501, 'post_number': 1, 'html': '首帖'},
+                {'id': 502, 'post_number': 2, 'html': '二楼'},
+              ]
+            : [
+                {'id': 502, 'post_number': 2, 'html': '二楼更新'},
+                {'id': 503, 'post_number': 3, 'html': '三楼'},
+              ],
+        'next_after': after == null ? 2 : null,
+      });
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    expect(controller.detail!.posts.map((post) => post.id), [501, 502]);
+    expect(controller.hasMore, isTrue);
+    await controller.loadMore();
+    expect(controller.loadMoreError, isNotNull);
+    expect(controller.detail!.posts, hasLength(2));
+    await controller.loadMore();
+    expect(controller.detail!.posts.map((post) => post.id), [501, 502, 503]);
+    expect(controller.detail!.posts[1].html, '二楼更新');
+    expect(controller.hasMore, isFalse);
+    await controller.loadMore();
+    expect(requests.map((request) => request.queryParameters), [
+      <String, dynamic>{},
+      {'after': 2},
+      {'after': 2},
+    ]);
+  });
+
+  test('主题详情连续 after 游标逐页前进', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      final after = options.queryParameters['after'] as int?;
+      final postNumber = (after ?? 0) + 1;
+      return _json({
+        'topic': {'id': 42, 'title': 'NodeLoc 主题'},
+        'posts': [
+          {
+            'id': 500 + postNumber,
+            'post_number': postNumber,
+            'html': '第$postNumber 楼',
+          },
+        ],
+        'next_after': postNumber < 3 ? postNumber : null,
+      });
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    await controller.loadMore();
+    await controller.loadMore();
+
+    expect(controller.detail!.posts.map((post) => post.postNumber), [1, 2, 3]);
+    expect(controller.hasMore, isFalse);
+    expect(
+      requests.map((request) => request.queryParameters),
+      [<String, dynamic>{}, {'after': 1}, {'after': 2}],
+    );
+  });
+
+  test('刷新取消中的分页并忽略迟到的旧页响应', () async {
+    final pageResponse = Completer<ResponseBody>();
+    final pageRequestStarted = Completer<void>();
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      if (options.uri.queryParameters.containsKey('after')) {
+        pageRequestStarted.complete();
+        return pageResponse.future;
+      }
+      return _json({
+        'topic': {'id': 42, 'title': 'NodeLoc 主题'},
+        'posts': [
+          {'id': 501, 'post_number': 1, 'html': '首帖'},
+        ],
+        'next_after': 1,
+      });
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    final loadingPage = controller.loadMore();
+    await pageRequestStarted.future;
+    await controller.refresh();
+    pageResponse.complete(
+      _json({
+        'topic': {'id': 42, 'title': 'NodeLoc 主题'},
+        'posts': [
+          {'id': 502, 'post_number': 2, 'html': '旧分页'},
+        ],
+        'next_after': null,
+      }),
+    );
+    await loadingPage;
+
+    expect(controller.detail!.posts.map((post) => post.postNumber), [1]);
+    expect(controller.hasMore, isTrue);
+    expect(requests, hasLength(3));
+  });
+
+  test('楼层定位沿 after 加载到目标或末页，失败后保留重试位置', () async {
+    final requests = <RequestOptions>[];
+    var fail = true;
+    final transport = _transport((options) async {
+      requests.add(options);
+      final after = options.queryParameters['after'];
+      if (after == 2 && fail) {
+        fail = false;
+        return ResponseBody.fromString('{"error":{"code":"unavailable"}}', 503);
+      }
+      return _json({
+        'topic': {'id': 42, 'title': 'NodeLoc 主题'},
+        'posts': after == null
+            ? [
+                {'id': 501, 'post_number': 1, 'html': '首帖'},
+              ]
+            : [
+                {'id': 503, 'post_number': 3, 'html': '三楼'},
+              ],
+        'next_after': after == null ? 2 : null,
+      });
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    expect(await controller.locatePost(3), NodeLocPostLocation.failed);
+    expect(await controller.locatePost(9), NodeLocPostLocation.missing);
+    expect(requests.map((request) => request.queryParameters), [
+      <String, dynamic>{},
+      {'after': 2},
+      {'after': 2},
+    ]);
+  });
+
   test('主题详情按 ID 取首批帖子、权限和下一页游标', () async {
     final requests = <RequestOptions>[];
     final transport = _transport((options) async {

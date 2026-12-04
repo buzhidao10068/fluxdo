@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:app_icons/app_icons.dart';
 import 'package:common_ui/common_ui.dart';
 import 'package:fluxdo_render/fluxdo_render.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:positioned_sliver_list/positioned_sliver_list.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_topic_detail.dart';
@@ -12,6 +15,8 @@ import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_topic_detail_controller.dart';
 import '../services/nodeloc/nodeloc_topic_detail_service.dart';
+import '../utils/dialog_utils.dart';
+import '../widgets/common/paged_list_footer.dart';
 
 /// 以主题 ID 加载 NodeLoc 主题、首批帖子和当前会话权限。
 class NodeLocTopicDetailPage extends StatefulWidget {
@@ -33,6 +38,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   NodeLocApiTransport? _transport;
   NodeLocTopicDetailController? _controller;
   String? _acceptLanguage;
+  final _contentKey = GlobalKey<_TopicDetailContentState>();
 
   @override
   void didChangeDependencies() {
@@ -96,6 +102,13 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
           title: Text(detail?.topic.title ?? context.l10n.nodeLoc_topicDetail),
           actions: [
             IconButton(
+              onPressed: detail == null
+                  ? null
+                  : () => _contentKey.currentState?.promptForPost(),
+              tooltip: context.l10n.nodeLoc_jumpToPost,
+              icon: const Icon(Symbols.tag_rounded),
+            ),
+            IconButton(
               onPressed: controller.isLoading ? null : controller.refresh,
               tooltip: context.l10n.common_refresh,
               icon: const Icon(Symbols.refresh_rounded),
@@ -111,20 +124,27 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
             child: detail == null
                 ? AppEmptyState(
                     icon: const Icon(Symbols.error_outline_rounded),
-                    title: switch (controller.error) {
-                      NodeLocApiException(statusCode: 401) ||
-                      NodeLocApiException(statusCode: 403) =>
-                        context.l10n.nodeLoc_topicAccessDenied,
-                      NodeLocApiException(statusCode: 404) =>
-                        context.l10n.nodeLoc_topicNotFound,
-                      _ => context.l10n.nodeLoc_topicLoadFailed,
-                    },
+                    title: controller.isMerged
+                        ? context.l10n.nodeLoc_mergedLoadFailed
+                        : switch (controller.error) {
+                            NodeLocApiException(statusCode: 401) ||
+                            NodeLocApiException(
+                              statusCode: 403,
+                            ) => context.l10n.nodeLoc_topicAccessDenied,
+                            NodeLocApiException(statusCode: 404) =>
+                              context.l10n.nodeLoc_topicNotFound,
+                            _ => context.l10n.nodeLoc_topicLoadFailed,
+                          },
                     action: FilledButton(
                       onPressed: controller.refresh,
                       child: Text(context.l10n.common_retry),
                     ),
                   )
-                : _TopicDetailContent(detail: detail),
+                : _TopicDetailContent(
+                    key: _contentKey,
+                    detail: detail,
+                    controller: controller,
+                  ),
           ),
         ),
       );
@@ -132,38 +152,243 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   );
 }
 
-class _TopicDetailContent extends StatelessWidget {
-  const _TopicDetailContent({required this.detail});
+class _TopicDetailContent extends StatefulWidget {
+  const _TopicDetailContent({
+    super.key,
+    required this.detail,
+    required this.controller,
+  });
 
   final NodeLocTopicDetail detail;
+  final NodeLocTopicDetailController controller;
 
   @override
-  Widget build(BuildContext context) => ListView.builder(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    itemCount: detail.posts.length,
-    itemBuilder: (context, index) {
-      final post = detail.posts[index];
-      return Padding(
-        key: ValueKey(post.id),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (post.author != null || post.authorTitle != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  [post.author, post.authorTitle]
-                      .whereType<String>()
-                      .where((value) => value.isNotEmpty)
-                      .join(' · '),
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-            FluxdoRender(cookedHtml: post.html, selectionEnabled: false),
-          ],
-        ),
+  State<_TopicDetailContent> createState() => _TopicDetailContentState();
+}
+
+class _TopicDetailContentState extends State<_TopicDetailContent> {
+  final _scrollController = ScrollController();
+  final _listController = ListController();
+  bool _locating = false;
+  NodeLocPostLocation? _location;
+  int? _target;
+  bool _mergedLocation = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.controller.isMerged) {
+      _mergedLocation = true;
+      final postNumber = widget.controller.mergedPostNumber;
+      if (postNumber == null) {
+        _location = NodeLocPostLocation.missing;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_locate(postNumber, merged: true));
+        });
+      }
+    }
+  }
+
+  Future<void> promptForPost() async {
+    final controller = widget.controller;
+    final identity = controller.identity;
+    final postNumber = await showAppDialog<int>(
+      context: context,
+      builder: (_) => const _PostNumberDialog(),
+    );
+    if (!mounted || !identical(identity, controller.identity)) return;
+    if (postNumber != null) await _locate(postNumber);
+  }
+
+  Future<void> _locate(int postNumber, {bool merged = false}) async {
+    if (_locating) return;
+    final controller = widget.controller;
+    final identity = controller.identity;
+    setState(() {
+      _locating = true;
+      _target = postNumber;
+      _mergedLocation = merged;
+      _location = null;
+    });
+    final result = await controller.locatePost(postNumber);
+    if (!mounted || !identical(identity, controller.identity)) return;
+    setState(() {
+      _locating = false;
+      _location = result;
+    });
+    if (result != NodeLocPostLocation.found) return;
+    // 等待追加的楼层完成布局后，按楼层号对应的列表索引定位。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(identity, controller.identity)) return;
+      final index = widget.detail.posts.indexWhere(
+        (post) => post.postNumber == postNumber,
       );
-    },
+      if (index >= 0 &&
+          _listController.isAttached &&
+          _scrollController.hasClients) {
+        _listController.jumpToItem(
+          index: index,
+          scrollController: _scrollController,
+          alignment: 0,
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _listController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = widget.detail;
+    final controller = widget.controller;
+    final message = switch (_location) {
+      NodeLocPostLocation.failed =>
+        _mergedLocation
+            ? context.l10n.nodeLoc_mergedLocationLimited
+            : context.l10n.nodeLoc_postLocationFailed,
+      NodeLocPostLocation.missing =>
+        _mergedLocation
+            ? context.l10n.nodeLoc_mergedLocationLimited
+            : context.l10n.nodeLoc_postLocationMissing,
+      _ => controller.isMerged ? context.l10n.nodeLoc_mergedOpened : null,
+    };
+    return Column(
+      children: [
+        if (_locating) const M3eLinearProgress(),
+        if (message != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Expanded(child: Text(message)),
+                if (_location == NodeLocPostLocation.failed)
+                  TextButton(
+                    onPressed: _locating
+                        ? null
+                        : () => _locate(_target!, merged: _mergedLocation),
+                    child: Text(context.l10n.common_retry),
+                  ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: (notification) {
+              if (notification.metrics.extentAfter < 300 &&
+                  controller.loadMoreError == null &&
+                  !_locating) {
+                unawaited(controller.loadMore());
+              }
+              return false;
+            },
+            child: SuperListView.builder(
+              controller: _scrollController,
+              listController: _listController,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              itemCount: detail.posts.length + 1,
+              itemBuilder: (context, index) {
+                if (index == detail.posts.length) {
+                  if (controller.hasMore &&
+                      !controller.isLoadingMore &&
+                      controller.loadMoreError == null) {
+                    return Center(
+                      child: TextButton(
+                        onPressed: controller.loadMore,
+                        child: Text(context.l10n.nodeLoc_loadMorePosts),
+                      ),
+                    );
+                  }
+                  return PagedListFooter(
+                    hasMore: controller.hasMore,
+                    isLoadingMore: controller.isLoadingMore,
+                    isLoadMoreFailed: controller.loadMoreError != null,
+                    onRetry: controller.loadMore,
+                  );
+                }
+                final post = detail.posts[index];
+                return Padding(
+                  key: ValueKey(post.id),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (post.author != null || post.authorTitle != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            [post.author, post.authorTitle]
+                                .whereType<String>()
+                                .where((value) => value.isNotEmpty)
+                                .join(' · '),
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                      FluxdoRender(
+                        cookedHtml: post.html,
+                        selectionEnabled: false,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PostNumberDialog extends StatefulWidget {
+  const _PostNumberDialog();
+
+  @override
+  State<_PostNumberDialog> createState() => _PostNumberDialogState();
+}
+
+class _PostNumberDialogState extends State<_PostNumberDialog> {
+  final _input = TextEditingController();
+  int? get _postNumber {
+    final value = int.tryParse(_input.text.trim());
+    return value != null && value > 0 ? value : null;
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.l10n.nodeLoc_jumpToPost),
+    content: TextField(
+      controller: _input,
+      autofocus: true,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(labelText: context.l10n.nodeLoc_postNumber),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) {
+        if (_postNumber != null) Navigator.of(context).pop(_postNumber);
+      },
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(context.l10n.common_cancel),
+      ),
+      FilledButton(
+        onPressed: _postNumber == null
+            ? null
+            : () => Navigator.of(context).pop(_postNumber),
+        child: Text(context.l10n.common_confirm),
+      ),
+    ],
   );
 }

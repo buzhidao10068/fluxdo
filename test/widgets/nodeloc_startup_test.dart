@@ -48,9 +48,7 @@ class _TopicsAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  testWidgets('首页主题卡按 ID 打开详情并只呈现响应中的首帖一次', (
-    tester,
-  ) async {
+  testWidgets('首页主题卡按 ID 打开详情并只呈现响应中的首帖一次', (tester) async {
     PlatformUtils.debugDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugDesktopOverride = null);
     SharedPreferences.setMockInitialValues({});
@@ -93,9 +91,7 @@ void main() {
     );
     expect(find.text('详情主题'), findsOneWidget);
     expect(
-      adapter.requests.every(
-        (request) => request.uri.path != '/t/42.json',
-      ),
+      adapter.requests.every((request) => request.uri.path != '/t/42.json'),
       isTrue,
     );
     await tester.pumpWidget(const SizedBox.shrink());
@@ -257,17 +253,19 @@ void main() {
           : '{"error":{"code":"unavailable","message":"暂不可用"}}',
     );
     await tester.pumpWidget(
-      TranslationProvider(
-        child: MaterialApp(
-          locale: const Locale('zh'),
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          supportedLocales: AppLocaleUtils.supportedLocales,
-          home: NodeLocTopicDetailPage(
-            topicId: 42,
-            createTransport: (language) => NodeLocApiTransport(
-              acceptLanguage: language,
-              session: session,
-              adapter: adapter,
+      ProviderScope(
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicDetailPage(
+              topicId: 42,
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                session: session,
+                adapter: adapter,
+              ),
             ),
           ),
         ),
@@ -291,6 +289,140 @@ void main() {
     expect(adapter.requests.map((request) => request.uri.path).toSet(), {
       '/api/v1/topics/42',
     });
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('主题楼层跳转按 after 加载并定位楼层号', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    LocaleSettings.setLocale(AppLocale.zh);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _TopicsAdapter(
+      respond: (options) => options.uri.queryParameters.containsKey('after')
+          ? '{"topic":{"id":42,"title":"可跳转主题"},"posts":['
+                '{"id":502,"post_number":2,"html":"<p>目标二楼</p>"}],'
+                '"next_after":null}'
+          : '{"topic":{"id":42,"title":"可跳转主题"},"posts":['
+                '{"id":501,"post_number":1,"html":"<p>${'首帖 ' * 2000}</p>"}],'
+                '"next_after":1}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicDetailPage(
+              topicId: 42,
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                session: session,
+                adapter: adapter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('跳转到楼层'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '2');
+    await tester.pumpAndSettle();
+    final confirmButton = find.ancestor(
+      of: find.text('确定'),
+      matching: find.byType(FilledButton),
+    );
+    expect(confirmButton, findsOneWidget);
+    expect(tester.widget<FilledButton>(confirmButton).onPressed, isNotNull);
+    await tester.tap(confirmButton);
+    await tester.pumpAndSettle();
+    expect(adapter.requests.map((request) => request.uri.queryParameters), [
+      <String, dynamic>{},
+      {'after': '1'},
+    ]);
+    expect(find.byKey(const ValueKey(502)).hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey(502))).dy, lessThan(500));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('合并主题打开目标并提示无法定位，普通 404 仍显示不存在', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _TopicsAdapter(
+      status: (options) => options.uri.path.endsWith('/42') ? 404 : 200,
+      respond: (options) => options.uri.path.endsWith('/42')
+          ? '{"error":{"code":"merged",'
+                '"merged_into":{"topic_id":77,"post_number":6}}}'
+          : '{"topic":{"id":77,"title":"合并目标"},"posts":['
+                '{"id":770,"post_number":1,"html":"<p>目标首帖</p>"}],'
+                '"next_after":null}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicDetailPage(
+              topicId: 42,
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                session: session,
+                adapter: adapter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('合并目标'), findsOneWidget);
+    expect(find.text('已打开合并后的主题，但无法定位原楼层'), findsOneWidget);
+    expect(adapter.requests.map((request) => request.uri.path), [
+      '/api/v1/topics/42',
+      '/api/v1/topics/77',
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    final missingAdapter = _TopicsAdapter(
+      status: (_) => 404,
+      respond: (_) => '{"error":{"code":"not_found"}}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicDetailPage(
+              topicId: 42,
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                session: session,
+                adapter: missingAdapter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('主题不存在'), findsOneWidget);
+    expect(find.text('合并目标'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

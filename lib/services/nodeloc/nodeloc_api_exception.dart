@@ -56,8 +56,30 @@ class NodeLocApiException implements Exception {
   String? get message => error?.message;
   Map<String, dynamic> get fields => error?.fields ?? const {};
 
+  bool get isMerged => statusCode == 404 && code == 'merged';
+
+  NodeLocMergedTarget? get mergedTarget {
+    if (!isMerged) return null;
+    final target = error?.details['merged_into'];
+    if (target is! Map<String, dynamic>) return null;
+    final topicId = target['topic_id'];
+    if (topicId is! int || topicId <= 0) return null;
+    final postNumber = target['post_number'];
+    return NodeLocMergedTarget(
+      topicId: topicId,
+      postNumber: postNumber is int && postNumber > 0 ? postNumber : null,
+    );
+  }
+
   @override
   String toString() => 'NodeLocApiException(HTTP $statusCode)';
+}
+
+final class NodeLocMergedTarget {
+  const NodeLocMergedTarget({required this.topicId, this.postNumber});
+
+  final int topicId;
+  final int? postNumber;
 }
 
 /// 请求未得到 NodeLoc HTTP 响应时抛出的传输异常。

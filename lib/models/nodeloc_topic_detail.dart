@@ -1,6 +1,6 @@
 import 'nodeloc_topic.dart';
 
-/// NodeLoc 主题详情及首批帖子，权限只对当前会话有效。
+/// NodeLoc 主题详情及已加载帖子，权限只对当前会话有效。
 final class NodeLocTopicDetail {
   const NodeLocTopicDetail({
     required this.topic,
@@ -13,6 +13,19 @@ final class NodeLocTopicDetail {
   final List<NodeLocTopicPost> posts;
   final NodeLocTopicPermissions permissions;
   final int? nextAfter;
+
+  NodeLocTopicDetail append(NodeLocTopicDetail page) {
+    final postsById = {for (final post in posts) post.id: post};
+    for (final post in page.posts) {
+      postsById[post.id] = post;
+    }
+    return NodeLocTopicDetail(
+      topic: page.topic,
+      posts: List.unmodifiable(postsById.values),
+      permissions: page.permissions,
+      nextAfter: page.nextAfter,
+    );
+  }
 
   factory NodeLocTopicDetail.fromJson(Object? json) {
     if (json is! Map<String, dynamic> ||
