@@ -1,4 +1,5 @@
 import 'package:common_ui/common_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/category.dart';
@@ -11,9 +12,10 @@ import '../../utils/color_utils.dart';
 /// 形态约定:
 /// - 分类:8px 圆角色块(Discourse 分类色,按主题亮度适配)+ 中性色名称
 /// - 标签:统一使用 "#" 前缀
-class CategoryTagsLine extends StatelessWidget {
+class CategoryTagsLine extends StatefulWidget {
   final Category? category;
   final String? categoryName;
+  final VoidCallback? onCategoryTap;
   final List<Tag> tags;
   final Color metaColor;
 
@@ -27,15 +29,30 @@ class CategoryTagsLine extends StatelessWidget {
     super.key,
     this.category,
     this.categoryName,
+    this.onCategoryTap,
     this.tags = const [],
     required this.metaColor,
     this.opacityFactor = 1.0,
   });
 
   @override
+  State<CategoryTagsLine> createState() => _CategoryTagsLineState();
+}
+
+class _CategoryTagsLineState extends State<CategoryTagsLine> {
+  final _categoryTap = TapGestureRecognizer();
+
+  @override
+  void dispose() {
+    _categoryTap.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final f = opacityFactor;
+    final f = widget.opacityFactor;
+    final metaColor = widget.metaColor;
     final baseColor = f == 1.0
         ? metaColor
         : metaColor.withValues(alpha: metaColor.a * f);
@@ -44,17 +61,19 @@ class CategoryTagsLine extends StatelessWidget {
     // WidgetSpan 会为色块和 FA 图标创建额外子树，并让 RenderParagraph
     // 进入占位子节点布局。统一改为独立色块 + 纯 TextSpan 标签。
     final spans = <InlineSpan>[];
-    final category = this.category;
-    final name = category?.name ?? categoryName;
+    final category = widget.category;
+    final name = category?.name ?? widget.categoryName;
+    _categoryTap.onTap = widget.onCategoryTap;
     if (name != null) {
       spans.add(
         TextSpan(
           text: name,
           style: const TextStyle(fontWeight: FontWeight.w500),
+          recognizer: widget.onCategoryTap == null ? null : _categoryTap,
         ),
       );
     }
-    for (final tag in tags) {
+    for (final tag in widget.tags) {
       if (spans.isNotEmpty) spans.add(const TextSpan(text: '   '));
       spans.add(
         TextSpan(

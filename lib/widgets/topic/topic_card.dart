@@ -251,6 +251,7 @@ class TopicCard extends ConsumerWidget {
 
   /// 独立数据源提供的节点名称，直接用于卡片元信息。
   final String? categoryName;
+  final VoidCallback? onCategoryTap;
 
   /// 头像右侧元信息区的可用宽度。首页预先计算后传入，可跳过
   /// Sliver 布局阶段的逐卡 LayoutBuilder 二次构建。
@@ -270,6 +271,7 @@ class TopicCard extends ConsumerWidget {
     this.messageStyle = false,
     this.categoryMap,
     this.categoryName,
+    this.onCategoryTap,
     this.statsAvailableWidth,
   });
 
@@ -851,6 +853,7 @@ class TopicCard extends ConsumerWidget {
     return CategoryTagsLine(
       category: category,
       categoryName: categoryName,
+      onCategoryTap: onCategoryTap,
       tags: tags,
       metaColor: metaColor,
       opacityFactor: dim ? 0.55 : 1.0,

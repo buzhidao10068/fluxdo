@@ -212,6 +212,109 @@ void main() {
     expect(controller.sort, NodeLocTopicSort.fresh);
   });
 
+  test('节点筛选切换与清除会重置结果，分页沿用当前 slug 和排序', () async {
+    final requests = <RequestOptions>[];
+    final transport = _transport((options) async {
+      requests.add(options);
+      return switch (requests.length) {
+        1 => _page([
+          {'id': 1},
+        ], 'all-next'),
+        3 => _page([
+          {'id': 2},
+        ], 'vps-next'),
+        4 => _page([
+          {'id': 3},
+        ]),
+        _ => _page([
+          {'id': 4},
+        ]),
+      };
+    });
+    addTearDown(transport.close);
+    final controller = NodeLocTopicsController(NodeLocTopicsService(transport));
+    addTearDown(controller.dispose);
+
+    await controller.refresh();
+    await controller.setSort(NodeLocTopicSort.fresh);
+    await controller.setNode('vps');
+    await controller.loadMore();
+    await controller.setNode(null);
+
+    expect(requests.map((request) => request.uri.queryParameters), [
+      <String, String>{},
+      {'sort': 'fresh'},
+      {'sort': 'fresh', 'node': 'vps'},
+      {'sort': 'fresh', 'node': 'vps', 'cursor': 'vps-next'},
+      {'sort': 'fresh'},
+    ]);
+    expect(controller.topics.single.id, 4);
+    expect(controller.node, isNull);
+    expect(controller.hasMore, isFalse);
+  });
+
+  test('切换和清除节点废弃旧首屏与分页，刷新和分页只使用当前节点游标', () async {
+    for (final oldIsPagination in [false, true]) {
+      for (final nextNode in ['cloud', null]) {
+        final oldStarted = Completer<void>();
+        final oldResponse = Completer<ResponseBody>();
+        final requests = <RequestOptions>[];
+        final transport = _transport((options) async {
+          requests.add(options);
+          if (oldIsPagination && requests.length == 1) {
+            return _page([
+              {'id': 1},
+            ], 'vps-next');
+          }
+          if (requests.length == (oldIsPagination ? 2 : 1)) {
+            oldStarted.complete();
+            return oldResponse.future;
+          }
+          return _page([
+            {'id': 3},
+          ], 'current-next');
+        });
+        addTearDown(transport.close);
+        final controller = NodeLocTopicsController(
+          NodeLocTopicsService(transport),
+          sort: NodeLocTopicSort.fresh,
+          node: 'vps',
+        );
+        addTearDown(controller.dispose);
+        if (oldIsPagination) await controller.refresh();
+        final oldLoad = oldIsPagination
+            ? controller.loadMore()
+            : controller.refresh();
+        await oldStarted.future;
+        final identity = controller.identity;
+        final switched = controller.setNode(nextNode);
+        expect(controller.topics, isEmpty);
+        expect(controller.hasMore, isFalse);
+        expect(controller.identity, isNot(same(identity)));
+        await switched;
+        oldResponse.complete(
+          _page([
+            {'id': 2},
+          ], 'stale-next'),
+        );
+        await oldLoad;
+        expect(controller.topics.map((topic) => topic.id), [3]);
+        expect(controller.node, nextNode);
+        await controller.loadMore();
+        expect(requests.last.uri.queryParameters, {
+          'sort': 'fresh',
+          'node': ?nextNode,
+          'cursor': 'current-next',
+        });
+        await controller.refresh();
+        expect(requests.last.uri.queryParameters, {
+          'sort': 'fresh',
+          'node': ?nextNode,
+        });
+      }
+    }
+  });
+
   test('切换排序后迟到首屏与分页响应都不能污染新排序结果', () async {
     for (final oldIsPagination in [false, true]) {
       final oldStarted = Completer<void>();

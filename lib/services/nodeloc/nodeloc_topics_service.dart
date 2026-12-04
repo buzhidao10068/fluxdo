@@ -13,6 +13,7 @@ final class NodeLocTopicsService {
 
   Future<NodeLocTopicPage> list({
     NodeLocTopicSort sort = NodeLocTopicSort.activity,
+    String? node,
     String? cursor,
     NodeLocSessionScope? scope,
     CancelToken? cancelToken,
@@ -20,7 +21,11 @@ final class NodeLocTopicsService {
     final response = await _transport.requestJson(
       'GET',
       'topics',
-      queryParameters: {'sort': ?sort.queryValue, 'cursor': ?cursor},
+      queryParameters: {
+        'sort': ?sort.queryValue,
+        'node': ?node,
+        'cursor': ?cursor,
+      },
       scope: scope,
       cancelToken: cancelToken,
     );

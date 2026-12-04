@@ -9,9 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_topic.dart';
+import '../models/nodeloc_node.dart';
 import '../providers/preferences_provider.dart';
 import '../providers/theme_provider.dart' show sharedPreferencesProvider;
 import '../services/nodeloc/nodeloc_api_transport.dart';
+import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_topics_controller.dart';
@@ -24,7 +26,15 @@ const _sortPreferenceKey = 'nodeloc_topics_sort';
 
 /// 首页支持最后活动排序和按创建时间排序，并保存用户选择。
 class NodeLocTopicsPage extends ConsumerStatefulWidget {
-  const NodeLocTopicsPage({super.key, this.createTransport});
+  const NodeLocTopicsPage({
+    super.key,
+    this.createTransport,
+    this.node,
+    this.nodeName,
+  });
+
+  final String? node;
+  final String? nodeName;
 
   /// 页面关闭创建的 transport，工厂提供的会话由调用方管理。
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
@@ -41,10 +51,14 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
   String? _acceptLanguage;
   late final SharedPreferences _preferences;
   late NodeLocTopicSort _sort;
+  String? _node;
+  String? _nodeName;
 
   @override
   void initState() {
     super.initState();
+    _node = widget.node;
+    _nodeName = widget.nodeName;
     _scroll.addListener(_loadMoreIfNeeded);
     _preferences = ref.read(sharedPreferencesProvider);
     _sort = NodeLocTopicSort.fromString(
@@ -62,6 +76,12 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
   @override
   void didUpdateWidget(covariant NodeLocTopicsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.node != widget.node ||
+        oldWidget.nodeName != widget.nodeName) {
+      _node = widget.node;
+      _nodeName = widget.nodeName;
+      unawaited(_topics.setNode(_node));
+    }
     if (oldWidget.createTransport != widget.createTransport) {
       _replaceTopics(_acceptLanguage!);
     }
@@ -82,6 +102,7 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
     _topics = NodeLocTopicsController(
       NodeLocTopicsService(_transport),
       sort: _sort,
+      node: _node,
     );
     unawaited(_topics.refresh());
   }
@@ -103,6 +124,24 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
     }
   }
 
+  void _selectNode(String? slug, String? name) {
+    _node = slug;
+    _nodeName = name;
+    unawaited(_topics.setNode(slug));
+  }
+
+  Future<void> _chooseNode() async {
+    final node = await Navigator.of(context).push<NodeLocNode>(
+      InteractionPageRoute(
+        builder: (_) => NodeLocDirectoryPage(
+          selectNode: true,
+          createTransport: widget.createTransport,
+        ),
+      ),
+    );
+    if (mounted && node != null) _selectNode(node.slug, node.name);
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -119,8 +158,14 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
         Theme.of(context).scaffoldBackgroundColor,
       ),
       appBar: AppBar(
-        title: Text(context.l10n.category_nodeLocTitle),
+        title: Text(_nodeName ?? _node ?? context.l10n.category_nodeLocTitle),
         actions: [
+          if (_node != null)
+            IconButton(
+              tooltip: context.l10n.nodeLoc_clearNodeFilter,
+              icon: const Icon(Symbols.filter_alt_off_rounded),
+              onPressed: () => _selectNode(null, null),
+            ),
           SwipeDismissiblePopupMenuButton<NodeLocTopicSort>(
             tooltip: context.l10n.nodeLoc_topicsSortTooltip,
             icon: const Icon(Symbols.sort_rounded),
@@ -144,13 +189,7 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
           IconButton(
             tooltip: context.l10n.category_searchNodes,
             icon: const Icon(Symbols.account_tree_rounded),
-            onPressed: () => Navigator.of(context).push(
-              InteractionPageRoute(
-                builder: (_) => NodeLocDirectoryPage(
-                  createTransport: widget.createTransport,
-                ),
-              ),
-            ),
+            onPressed: _chooseNode,
           ),
           IconButton(
             tooltip: context.l10n.common_refresh,
@@ -183,7 +222,17 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
     final Widget? placeholder = _topics.initialFailed
         ? AppEmptyState(
             icon: const Icon(Symbols.error_outline_rounded),
-            title: context.l10n.common_loadFailed,
+            title: switch (_topics.error) {
+              NodeLocApiException(statusCode: 404) when _node != null =>
+                context.l10n.category_nodeNotFound,
+              NodeLocApiException(statusCode: 403) when _node != null =>
+                context.l10n.category_nodeAccessDenied,
+              _ => context.l10n.common_loadFailed,
+            },
+            message: switch (_topics.error) {
+              NodeLocApiException(:final message) => message,
+              _ => null,
+            },
             action: FilledButton(
               onPressed: _topics.refresh,
               child: Text(context.l10n.common_retry),
@@ -210,6 +259,12 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
               itemBuilder: (context, index) => _TopicCard(
                 key: ValueKey(_topics.topics[index].id),
                 topic: _topics.topics[index],
+                onNodeTap: _topics.topics[index].nodeSlug == null
+                    ? null
+                    : () => _selectNode(
+                        _topics.topics[index].nodeSlug,
+                        _topics.topics[index].nodeName,
+                      ),
               ),
             ),
           ),
@@ -228,9 +283,10 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
 }
 
 class _TopicCard extends ConsumerWidget {
-  const _TopicCard({super.key, required this.topic});
+  const _TopicCard({super.key, required this.topic, this.onNodeTap});
 
   final NodeLocTopic topic;
+  final VoidCallback? onNodeTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -248,6 +304,7 @@ class _TopicCard extends ConsumerWidget {
       topic: cardTopic,
       categoryMap: const {},
       categoryName: topic.nodeName ?? topic.nodeSlug,
+      onCategoryTap: onNodeTap,
       // 列表摘要直接展示，避免旧站摘要缓存和首帖补取参与 NodeLoc 首页。
       middleWidget: style.showExcerpt && excerpt.isNotEmpty
           ? Text(

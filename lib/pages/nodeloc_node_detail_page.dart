@@ -11,6 +11,7 @@ import '../services/nodeloc/nodeloc_node_detail_controller.dart';
 import '../services/nodeloc/nodeloc_nodes_service.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
+import 'nodeloc_topics_page.dart';
 
 /// 按节点 slug 读取详情、规则和当前读者权限。
 class NodeLocNodeDetailPage extends StatefulWidget {
@@ -96,6 +97,19 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
             detail?.node.name ?? context.l10n.category_nodeDetailTitle,
           ),
           actions: [
+            IconButton(
+              tooltip: context.l10n.nodeLoc_nodeTopics,
+              icon: const Icon(Symbols.article_rounded),
+              onPressed: () => Navigator.of(context).push(
+                InteractionPageRoute(
+                  builder: (_) => NodeLocTopicsPage(
+                    node: widget.slug,
+                    nodeName: detail?.node.name,
+                    createTransport: widget.createTransport,
+                  ),
+                ),
+              ),
+            ),
             IconButton(
               onPressed: controller.isLoading ? null : controller.refresh,
               tooltip: context.l10n.common_refresh,

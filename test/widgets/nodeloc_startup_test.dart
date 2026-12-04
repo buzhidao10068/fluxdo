@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:dio/dio.dart';
@@ -21,10 +20,11 @@ import 'package:fluxdo/utils/platform_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TopicsAdapter implements HttpClientAdapter {
-  _TopicsAdapter({this.response = '{"topics":[]}', this.respond});
+  _TopicsAdapter({this.response = '{"topics":[]}', this.respond, this.status});
 
   final String response;
   final String Function(RequestOptions)? respond;
+  final int Function(RequestOptions)? status;
   final requests = <RequestOptions>[];
   bool closed = false;
 
@@ -35,7 +35,10 @@ class _TopicsAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    return ResponseBody.fromString(respond?.call(options) ?? response, 200);
+    return ResponseBody.fromString(
+      respond?.call(options) ?? response,
+      status?.call(options) ?? 200,
+    );
   }
 
   @override
@@ -43,6 +46,143 @@ class _TopicsAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  testWidgets('节点名按 slug 筛选，清除、目录切换与详情主题入口保持筛选', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _TopicsAdapter(
+      respond: (options) => switch (options.uri.path) {
+        '/api/v1/nodes' =>
+          '{"nodes":[{"id":15,"slug":"vps","name":"VPS"},'
+              '{"id":99,"slug":"cloud","name":"云服务"}]}',
+        '/api/v1/nodes/vps' => '{"node":{"id":15,"slug":"vps","name":"VPS"}}',
+        _ =>
+          options.uri.queryParameters.containsKey('node')
+              ? '{"topics":[]}'
+              : '{"topics":[{"id":1,"title":"待筛选主题",'
+                    '"node_slug":"vps","node_name":"VPS"}]}',
+      },
+    );
+    NodeLocApiTransport createTransport(String language) => NodeLocApiTransport(
+      acceptLanguage: language,
+      session: session,
+      adapter: adapter,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: MainApp(createTransport: createTransport),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final nodeName = find.text('VPS', findRichText: true);
+    await tester.tapAt(tester.getTopLeft(nodeName) + const Offset(4, 8));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.queryParameters, {'node': 'vps'});
+    expect(find.text('待筛选主题', findRichText: true), findsNothing);
+    expect(find.text('VPS'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('清除节点筛选'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.queryParameters, isEmpty);
+    expect(find.text('待筛选主题', findRichText: true), findsOneWidget);
+
+    for (final (name, slug) in [('云服务', 'cloud'), ('VPS', 'vps')]) {
+      await tester.tap(find.byTooltip('搜索节点'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(adapter.requests.last.uri.queryParameters, {'node': slug});
+      expect(find.byType(NodeLocDirectoryPage), findsNothing);
+      expect(find.text(name), findsOneWidget);
+    }
+
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.queryParameters, {'node': 'vps'});
+
+    await tester.tap(find.byTooltip('搜索节点'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('节点详情').first);
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.path, '/api/v1/nodes/vps');
+    await tester.tap(find.byTooltip('查看节点主题'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.path, '/api/v1/topics');
+    expect(adapter.requests.last.uri.queryParameters, {'node': 'vps'});
+    expect(
+      adapter.requests.every(
+        (request) => request.uri.origin == 'https://www.nodeloc.com',
+      ),
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('节点主题显示服务端拒绝与不存在结果，重试保留 slug 和排序', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({'nodeloc_topics_sort': 'fresh'});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    var status = 403;
+    final adapter = _TopicsAdapter(
+      status: (_) => status,
+      respond: (_) => status == 200
+          ? '{"topics":[]}'
+          : '{"error":{"code":"node_unavailable","message":"节点暂不可用"}}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicsPage(
+              node: 'private-node',
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                session: session,
+                adapter: adapter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('无权查看此节点'), findsOneWidget);
+    expect(find.text('节点暂不可用'), findsOneWidget);
+    status = 404;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('未找到此节点'), findsOneWidget);
+    status = 200;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('节点暂不可用'), findsNothing);
+    expect(adapter.requests, hasLength(3));
+    expect(adapter.requests.map((request) => request.uri.path).toSet(), {
+      '/api/v1/topics',
+    });
+    expect(
+      adapter.requests.map((request) => request.uri.queryParameters),
+      everyElement({'sort': 'fresh', 'node': 'private-node'}),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('首页排序菜单切换、分页、刷新和重新打开保留选择', (tester) async {
     PlatformUtils.debugDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugDesktopOverride = null);

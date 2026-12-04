@@ -235,6 +235,8 @@
   "nodeLoc_topicsSortTooltip": "Sort topics",
   "nodeLoc_topicsSortActivity": "Latest activity",
   "nodeLoc_topicsSortFresh": "Newest topics",
+  "nodeLoc_clearNodeFilter": "Clear node filter",
+  "nodeLoc_nodeTopics": "View node topics",
   "topics_dismissConfirmTitle": "Dismiss confirmation",
   "topics_jump": "Jump",
   "topics_jumpToTopic": "Jump to topic",

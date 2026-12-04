@@ -18,7 +18,13 @@ import 'nodeloc_node_detail_page.dart';
 
 /// 首版首页：匿名浏览和搜索 NodeLoc 节点目录。
 class NodeLocDirectoryPage extends StatefulWidget {
-  const NodeLocDirectoryPage({super.key, this.createTransport});
+  const NodeLocDirectoryPage({
+    super.key,
+    this.createTransport,
+    this.selectNode = false,
+  });
+
+  final bool selectNode;
 
   /// 页面关闭创建的 transport；若工厂为 transport 提供会话，会话由调用方管理。
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
@@ -187,7 +193,16 @@ class _NodeLocDirectoryPageState extends State<NodeLocDirectoryPage> {
                 ),
                 title: Text(node.name),
                 subtitle: Text(node.slug),
-                onTap: () => _openNode(context, node),
+                onTap: () => widget.selectNode
+                    ? Navigator.of(context).pop(node)
+                    : _openNode(context, node),
+                trailing: widget.selectNode
+                    ? IconButton(
+                        tooltip: context.l10n.category_nodeDetailTitle,
+                        icon: const Icon(Symbols.info_rounded),
+                        onPressed: () => _openNode(context, node),
+                      )
+                    : null,
               );
             },
           ),
