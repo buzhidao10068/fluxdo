@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/widgets/markdown_editor/rich_composer/semantic_composer_codec.dart';
 import 'package:fluxdo_render/editor.dart';
-import 'package:fluxdo_render/src/node/node.dart' show SemanticNode;
 import 'package:fluxdo_render/src/editor/semantic_editor/semantic_editor.dart';
 
 import '../widgets/markdown_editor/composer_token_codec_test.dart'
@@ -132,8 +131,9 @@ void main() {
           reason: exported,
         );
         expect(edited.textContent, contains('丙丁'));
-        if (source.key == 'wrap')
+        if (source.key == 'wrap') {
           expect(exported, contains('[wrap data-mock="x"]'));
+        }
         e.undo();
         expect(session.tree, same(original));
         expect(
