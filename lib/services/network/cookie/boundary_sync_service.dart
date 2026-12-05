@@ -59,7 +59,7 @@ class BoundarySyncService {
     } catch (_) {
       if (!io.Platform.isWindows || controller == null) rethrow;
     }
-    if (io.Platform.isWindows && controller != null) {
+    if (io.Platform.isWindows) {
       return _jar.readCookieValuesFromController(
         controller,
         name,
