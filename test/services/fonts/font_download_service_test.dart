@@ -11,6 +11,7 @@ import 'package:fluxdo/services/fonts/font_archive.dart';
 import 'package:fluxdo/services/fonts/font_catalog.dart';
 import 'package:fluxdo/services/fonts/font_download_service.dart';
 import 'package:fluxdo/services/fonts/font_sources.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 伪字体：TrueType 文件头 + 随机内容。
@@ -34,7 +35,7 @@ Uint8List _tarball(String file, Uint8List font) {
       ),
     )
     ..addFile(ArchiveFile.bytes('package/$file', font));
-  return Uint8List.fromList(GZipEncoder().encode(TarEncoder().encode(archive))!);
+  return Uint8List.fromList(GZipEncoder().encode(TarEncoder().encode(archive)));
 }
 
 String _integrity(List<int> bytes) =>
@@ -192,7 +193,7 @@ void main() {
       expect(net.requests.single, startsWith(_mirror));
       // 临时文件已清理
       expect(
-        Directory('${tmp.path}/fake').listSync().map((f) => f.path.split('/').last),
+        Directory('${tmp.path}/fake').listSync().map((f) => p.basename(f.path)),
         ['${entry.sha256}.ttf'],
       );
     });
