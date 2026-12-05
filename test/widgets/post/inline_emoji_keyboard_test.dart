@@ -112,7 +112,7 @@ Future<TopicReplySession> _openQuickReply(
             sourceKey: source,
             hint: '回复',
             onSend: () {},
-            onExpand: (_, _, _) {},
+            onExpand: (_) {},
           ),
         ),
       ],
