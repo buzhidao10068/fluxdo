@@ -246,11 +246,12 @@ void main() {
     final session = NodeLocSession(NodeLocSiteConfig.production);
     addTearDown(session.dispose);
     var status = 401;
+    var code = 'unauthorized';
     final adapter = _TopicsAdapter(
       status: (_) => status,
       respond: (_) => status == 200
           ? '{"topic":{"id":42,"title":"恢复的主题"},"posts":[]}'
-          : '{"error":{"code":"unavailable","message":"暂不可用"}}',
+          : '{"error":{"code":"$code","message":"服务端限制原因"}}',
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -272,23 +273,87 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('当前账号无权阅读此主题'), findsOneWidget);
-    for (final nextStatus in [403, 404, 500, 200]) {
+    expect(find.text('未登录或登录已过期'), findsOneWidget);
+    expect(find.text('服务端限制原因'), findsOneWidget);
+    for (final (nextStatus, nextCode, expected) in [
+      (403, 'login_required', '未登录或登录已过期'),
+      (403, 'trust_level_too_low', '信任等级不足，无法执行此操作'),
+      (403, 'members_only', '需要成员权限才能执行此操作'),
+      (403, 'topic_closed', '主题已关闭，回复受限'),
+      (403, 'unknown_restriction', '没有权限执行此操作'),
+      (404, 'not_found', '主题不存在'),
+      (500, 'members_only', '主题加载失败'),
+      (200, '', '恢复的主题'),
+    ]) {
       status = nextStatus;
+      code = nextCode;
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
-      final expected = switch (status) {
-        403 => '当前账号无权阅读此主题',
-        404 => '主题不存在',
-        500 => '主题加载失败',
-        _ => '恢复的主题',
-      };
       expect(find.text(expected), findsOneWidget);
     }
-    expect(adapter.requests, hasLength(5));
+    expect(adapter.requests, hasLength(9));
     expect(adapter.requests.map((request) => request.uri.path).toSet(), {
       '/api/v1/topics/42',
     });
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('主题回复权限提示随响应更新，分页拒绝后撤下旧内容', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    LocaleSettings.setLocale(AppLocale.zh);
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    var permissions = '';
+    var closed = false;
+    final adapter = _TopicsAdapter(
+      status: (options) =>
+          options.queryParameters.containsKey('after') ? 403 : 200,
+      respond: (options) => options.queryParameters.containsKey('after')
+          ? '{"error":{"code":"members_only","message":"当前会话受限"}}'
+          : '{"topic":{"id":42,"title":"可读主题","closed":$closed},'
+                '"posts":[],"next_after":1$permissions}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicDetailPage(
+              topicId: 42,
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                session: session,
+                adapter: adapter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('尚未确认回复权限，暂不可回复'), findsOneWidget);
+    permissions = ',"permissions":{"reply":false,"moderate":true}';
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前账号无权回复此主题'), findsOneWidget);
+    closed = true;
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(find.text('主题已关闭，回复受限'), findsOneWidget);
+    permissions = ',"permissions":{"reply":true}';
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(find.text('主题已关闭，回复受限'), findsNothing);
+    expect(find.text('可读主题'), findsOneWidget);
+    await tester.tap(find.text('加载更多楼层'));
+    await tester.pumpAndSettle();
+    expect(find.text('可读主题'), findsNothing);
+    expect(find.text('需要成员权限才能执行此操作'), findsOneWidget);
+    expect(find.text('当前会话受限'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

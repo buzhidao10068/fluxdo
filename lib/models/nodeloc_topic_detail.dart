@@ -97,6 +97,9 @@ final class NodeLocTopicPermissions {
   final bool? reply;
   final bool? moderate;
 
+  bool get canReply => reply == true;
+  bool get canModerate => moderate == true;
+
   factory NodeLocTopicPermissions.fromJson(Map<String, dynamic> json) {
     final reply = json['reply'];
     final moderate = json['moderate'];

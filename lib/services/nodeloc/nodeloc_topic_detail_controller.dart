@@ -20,6 +20,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   NodeLocTopicDetail? _detail;
   Exception? _error;
   Exception? _loadMoreError;
+  NodeLocApiException? _actionError;
   CancelToken? _request;
   Future<void>? _pageLoad;
   Object _identity = Object();
@@ -30,6 +31,9 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   NodeLocTopicDetail? get detail => _detail;
   Exception? get error => _error;
   Exception? get loadMoreError => _loadMoreError;
+  NodeLocApiException? get actionError => _actionError;
+  NodeLocTopicPermissions get permissions =>
+      _detail?.permissions ?? const NodeLocTopicPermissions();
   Object get identity => _identity;
   bool get isLoading => _isLoading;
   bool get isLoadingMore => !_isLoading && _request != null;
@@ -37,7 +41,22 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool get isMerged => _isMerged;
   int? get mergedPostNumber => _mergedPostNumber;
 
-  Future<void> refresh() async {
+  Future<void> refresh() => _refresh();
+
+  /// 写请求发起前捕获 identity，拒绝后只刷新同一页面会话的权限。
+  /// 调用方仍负责呈现原操作失败，此入口仅重新读取详情。
+  Future<void> handleActionRejection(
+    NodeLocApiException error, {
+    required Object requestIdentity,
+  }) async {
+    if (!identical(requestIdentity, _identity) ||
+        (error.statusCode != 401 && error.statusCode != 403)) {
+      return;
+    }
+    await _refresh(actionError: error);
+  }
+
+  Future<void> _refresh({NodeLocApiException? actionError}) async {
     _request?.cancel();
     _pageLoad = null;
     final request = _request = CancelToken();
@@ -51,6 +70,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _detail = null;
     _error = null;
     _loadMoreError = null;
+    _actionError = actionError;
     _isLoading = true;
     _isMerged = false;
     _mergedPostNumber = null;
@@ -124,7 +144,20 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       }
       _detail = previous.append(page);
     } on Exception catch (error) {
-      if (isCurrent()) _loadMoreError = error;
+      if (!isCurrent()) return;
+      if (error is NodeLocApiException &&
+          (error.statusCode == 401 ||
+              error.statusCode == 403 ||
+              error.statusCode == 404)) {
+        // 读取被拒绝后立即撤销旧正文和权限，由用户重试重新确认访问。
+        _identity = Object();
+        _pageLoad = null;
+        _detail = null;
+        _error = error;
+        _actionError = null;
+      } else {
+        _loadMoreError = error;
+      }
     } finally {
       if (isCurrent()) {
         _request = null;

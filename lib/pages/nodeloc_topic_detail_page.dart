@@ -135,16 +135,21 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
             child: detail == null
                 ? AppEmptyState(
                     icon: const Icon(Symbols.error_outline_rounded),
-                    title: controller.isMerged
-                        ? context.l10n.nodeLoc_mergedLoadFailed
+                    title: _restrictionTitle(
+                      context,
+                      controller.actionError ?? controller.error,
+                      fallback: controller.isMerged
+                          ? context.l10n.nodeLoc_mergedLoadFailed
+                          : null,
+                    ),
+                    message: controller.actionError != null
+                        ? [
+                            ?controller.actionError!.message,
+                            context.l10n.nodeLoc_topicPermissionRefreshFailed,
+                          ].join('\n')
                         : switch (controller.error) {
-                            NodeLocApiException(statusCode: 401) ||
-                            NodeLocApiException(
-                              statusCode: 403,
-                            ) => context.l10n.nodeLoc_topicAccessDenied,
-                            NodeLocApiException(statusCode: 404) =>
-                              context.l10n.nodeLoc_topicNotFound,
-                            _ => context.l10n.nodeLoc_topicLoadFailed,
+                            NodeLocApiException(:final message) => message,
+                            _ => null,
                           },
                     action: FilledButton(
                       onPressed: controller.refresh,
@@ -163,6 +168,31 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
       );
     },
   );
+}
+
+String _restrictionTitle(
+  BuildContext context,
+  Exception? error, {
+  String? fallback,
+}) {
+  final l10n = context.l10n;
+  return switch (error) {
+    NodeLocApiException(statusCode: 401) ||
+    NodeLocApiException(
+      statusCode: 403,
+      code: 'login_required',
+    ) => l10n.network_unauthorized,
+    NodeLocApiException(statusCode: 403, code: 'trust_level_too_low') =>
+      l10n.nodeLoc_topicTrustLevelRequired,
+    NodeLocApiException(statusCode: 403, code: 'members_only') =>
+      l10n.nodeLoc_topicMembersOnly,
+    NodeLocApiException(statusCode: 403, code: 'topic_closed') =>
+      l10n.nodeLoc_topicClosed,
+    NodeLocApiException(statusCode: 403) => l10n.network_forbidden,
+    NodeLocApiException(statusCode: 404) =>
+      fallback ?? l10n.nodeLoc_topicNotFound,
+    _ => fallback ?? l10n.nodeLoc_topicLoadFailed,
+  };
 }
 
 class _TopicDetailContent extends StatefulWidget {
@@ -278,6 +308,25 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
     return Column(
       children: [
         if (_locating) const M3eLinearProgress(),
+        if (controller.actionError case final error?)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              [_restrictionTitle(context, error), ?error.message].join('\n'),
+            ),
+          )
+        else if (!controller.permissions.canReply)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(switch ((
+              detail.topic.closed,
+              controller.permissions.reply,
+            )) {
+              (true, _) => context.l10n.nodeLoc_topicClosed,
+              (_, false) => context.l10n.nodeLoc_topicReplyDenied,
+              _ => context.l10n.nodeLoc_topicReplyUnconfirmed,
+            }),
+          ),
         if (message != null)
           Padding(
             padding: const EdgeInsets.all(16),

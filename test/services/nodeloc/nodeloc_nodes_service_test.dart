@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/models/nodeloc_node.dart';
 import 'package:fluxdo/models/nodeloc_node_detail.dart';
 import 'package:fluxdo/models/nodeloc_topic_detail.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_api_exception.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_directory_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_node_detail_controller.dart';
@@ -54,6 +55,185 @@ Map<String, Object?> _page(
 ]) => {'nodes': nodes, 'next_cursor': ?cursor};
 
 void main() {
+  test('主题操作权限只接受明确允许，读取成功不授予写入权限', () {
+    for (final value in [null, false, true]) {
+      final permissions = NodeLocTopicPermissions.fromJson({
+        'reply': value,
+        'moderate': value,
+      });
+      expect(permissions.canReply, value == true);
+      expect(permissions.canModerate, value == true);
+    }
+    final detail = NodeLocTopicDetail.fromJson({
+      'topic': {'id': 42, 'title': '可读主题'},
+      'posts': [],
+    });
+    expect(detail.permissions.canReply, isFalse);
+    expect(detail.permissions.canModerate, isFalse);
+  });
+
+  for (final status in [401, 403, 404]) {
+    test('主题分页 $status 清除正文和权限，重试重新读取首屏', () async {
+      final requests = <RequestOptions>[];
+      final transport = _transport((options) async {
+        requests.add(options);
+        if (options.queryParameters.containsKey('after')) {
+          return ResponseBody.fromString(
+            '{"error":{"code":"members_only","message":"成员限制"}}',
+            status,
+          );
+        }
+        return _json({
+          'topic': {'id': 42, 'title': '主题'},
+          'posts': [
+            {'id': 1, 'post_number': 1, 'html': '受限正文'},
+          ],
+          'permissions': {'reply': true, 'moderate': true},
+          'next_after': 1,
+        });
+      });
+      addTearDown(transport.close);
+      final controller = NodeLocTopicDetailController(
+        NodeLocTopicDetailService(transport),
+        42,
+      );
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      final oldIdentity = controller.identity;
+      expect(controller.permissions.canReply, isTrue);
+      await controller.loadMore();
+      expect(controller.detail, isNull);
+      expect(controller.permissions.canReply, isFalse);
+      expect(controller.permissions.canModerate, isFalse);
+      expect(controller.error, isA<NodeLocApiException>());
+      expect(controller.identity, isNot(same(oldIdentity)));
+      expect(controller.isLoadingMore, isFalse);
+      await controller.loadMore();
+      expect(requests, hasLength(2));
+      await controller.refresh();
+      expect(requests.last.queryParameters, isEmpty);
+      expect(controller.permissions.canReply, isTrue);
+      expect(controller.error, isNull);
+    });
+  }
+
+  for (final refreshFails in [false, true]) {
+    test('写拒绝刷新权限，刷新失败=$refreshFails，旧身份和重复拒绝被忽略', () async {
+      final requests = <RequestOptions>[];
+      final pending = Completer<ResponseBody>();
+      final started = Completer<void>();
+      final transport = _transport((options) async {
+        requests.add(options);
+        if (requests.length == 2) {
+          started.complete();
+          return pending.future;
+        }
+        return _json({
+          'topic': {'id': 42, 'title': '主题'},
+          'posts': [],
+          'permissions': {'reply': true, 'moderate': true},
+        });
+      });
+      addTearDown(transport.close);
+      final controller = NodeLocTopicDetailController(
+        NodeLocTopicDetailService(transport),
+        42,
+      );
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      final identity = controller.identity;
+      const rejection = NodeLocApiException(
+        statusCode: 403,
+        error: NodeLocApiError(code: 'topic_closed'),
+        retryAfter: null,
+        requestId: null,
+        responseBody: null,
+      );
+      final refreshing = controller.handleActionRejection(
+        rejection,
+        requestIdentity: identity,
+      );
+      expect(controller.detail, isNull);
+      expect(controller.permissions.canReply, isFalse);
+      await started.future;
+      await controller.handleActionRejection(
+        rejection,
+        requestIdentity: identity,
+      );
+      expect(requests, hasLength(2));
+      pending.complete(
+        refreshFails
+            ? ResponseBody.fromString('unavailable', 503)
+            : _json({
+                'topic': {'id': 42, 'title': '关闭主题', 'closed': true},
+                'posts': [],
+                'permissions': {'reply': false},
+              }),
+      );
+      await refreshing;
+      expect(controller.permissions.canReply, isFalse);
+      expect(controller.permissions.canModerate, isFalse);
+      expect(controller.actionError, same(rejection));
+      expect(controller.detail == null, refreshFails);
+      await controller.refresh();
+      expect(controller.permissions.canReply, isTrue);
+      expect(controller.actionError, isNull);
+      await controller.handleActionRejection(
+        rejection,
+        requestIdentity: identity,
+      );
+      expect(requests, hasLength(3));
+      expect(requests.every((request) => request.method == 'GET'), isTrue);
+    });
+  }
+
+  test('旧会话的写拒绝不能刷新新会话，非权限错误保留当前详情', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    var requests = 0;
+    final transport = NodeLocApiTransport(
+      session: session,
+      acceptLanguage: 'zh-CN',
+      adapter: _Adapter((_) async {
+        requests++;
+        return _json({
+          'topic': {'id': 42, 'title': '主题'},
+          'posts': [],
+          'permissions': {'reply': true},
+        });
+      }),
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    final identity = controller.identity;
+    final loaded = Completer<void>();
+    controller.addListener(() {
+      if (!controller.isLoading && !loaded.isCompleted) loaded.complete();
+    });
+    session.setAccount(userId: 2, bearerToken: 'account-two');
+    await loaded.future;
+    for (final status in [401, 403, 429, 500]) {
+      await controller.handleActionRejection(
+        NodeLocApiException(
+          statusCode: status,
+          error: null,
+          retryAfter: null,
+          requestId: null,
+          responseBody: null,
+        ),
+        requestIdentity: status >= 429 ? controller.identity : identity,
+      );
+    }
+    expect(requests, 2);
+    expect(controller.permissions.canReply, isTrue);
+    expect(controller.actionError, isNull);
+  });
+
   test('主题详情 after 分页参数、重复帖子去重、末页及重试', () async {
     final requests = <RequestOptions>[];
     var failNext = true;
