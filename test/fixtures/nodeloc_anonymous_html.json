@@ -1,0 +1,57 @@
+{
+  "_comment": "Redacted anonymous GET /api/v1/topics/{id} HTML fragments. Body text, identity and resource paths are replaced. Block formats, relative image, emoji and hidden content were observed online. Video, iframe, Onebox and relative attachment use synthetic test fragments.",
+  "posts": [
+    {
+      "html": "<h2>匿名样本标题</h2>",
+      "_element": "h2"
+    },
+    {
+      "html": "<blockquote><p>引用段落<strong>引用重点</strong><br>引用换行</p></blockquote>",
+      "_element": "blockquote"
+    },
+    {
+      "html": "<p>普通段落<strong>加粗文字</strong><br>换行文字</p>",
+      "_element": "formatted-paragraph"
+    },
+    {
+      "html": "<p><img src=\"/uploads/sample.jpg\" alt=\"段落图片\" width=\"1024\" height=\"807\"></p>",
+      "_element": "paragraph"
+    },
+    {
+      "html": "<img src=\"/uploads/sample.jpg\" alt=\"匿名图片\" width=\"1024\" height=\"807\">",
+      "_element": "image"
+    },
+    {
+      "html": "<hr>",
+      "_element": "hr"
+    },
+    {
+      "html": "<h3>匿名小标题</h3>",
+      "_element": "h3"
+    },
+    {
+      "html": "<table><thead><tr><th>项目名称</th><th>项目说明</th></tr></thead><tbody><tr><td><a href=\"/topics/42\">示例主题</a></td><td><code>sample</code> 说明文字</td></tr></tbody></table>",
+      "_element": "table"
+    },
+    {
+      "html": "<ul><li>列表首项<strong>重点内容</strong><ul><li>嵌套列表项</li></ul></li><li>列表第二项</li></ul>",
+      "_element": "ul"
+    },
+    {
+      "html": "<pre><code>print('sample');</code></pre>",
+      "_element": "pre"
+    },
+    {
+      "html": "<ol><li>第一步</li><li>第二步</li></ol>",
+      "_element": "ol"
+    },
+    {
+      "html": "<img class=\"emoji em-img\" src=\"https://www.nodeloc.com/uploads/sample.png\" alt=\"示例表情\">",
+      "_element": "emoji"
+    },
+    {
+      "html": "<div class=\"hidden-block\">隐藏内容提示</div>",
+      "_element": "hidden"
+    }
+  ]
+}

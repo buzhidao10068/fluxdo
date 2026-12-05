@@ -1,0 +1,8 @@
+{
+  "_comment": "用户提供并确认来自 GET /api/v1/topics/{id} 响应的登录态主题正文脱敏样本。正文文字和上传文件名已替换，保留相对图片路径、表情资源的绝对主机名及 HTML 结构。",
+  "posts": [
+    {
+      "html": "<p>脱敏正文段落一。</p>\n<p><img src=\"/uploads/original/2a/sample.png\" alt=\"image\" width=\"912\" height=\"194\"></p>\n<p>脱敏正文段落二，包含换行与中文标点。</p>\n<p>脱敏正文段落三。</p>\n\n<p>补充段落<img class=\"emoji em-img\" src=\"https://static.nodeloc.com/original/c9/sample.png\" alt=\":ac01:\" data-em=\"ac01\" data-em-pack=\"ac\" loading=\"lazy\" draggable=\"false\"></p>"
+    }
+  ]
+}

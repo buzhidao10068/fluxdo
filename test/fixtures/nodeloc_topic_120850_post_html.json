@@ -1,0 +1,8 @@
+{
+  "_comment": "Redacted user-provided HTML from topic https://www.nodeloc.com/t/120850. The API response source has not been confirmed. Video content was absent, iframe markup was escaped as code text, candidate preview URLs remained ordinary links, and the attachment was an image. Text, topic/title details and upload filename are replaced.",
+  "posts": [
+    {
+      "html": "<p><code>posts[].html</code><br>HTML<br>正文</p>\n<p>视频<br>无</p>\n<p>iframe 嵌入</p>\n<p>脱敏标题-计算机基础-课程-<code>&lt;iframe ...&gt;&lt;/iframe&gt;</code> 嵌入</p>\n\n<p>视频标题-YouTube<br><a href=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://www.youtube.com/watch?v=dQw4w9WgXcQ</a></p>\n<p>Onebox 链接</p>\n<p>脱敏文章标题-Cloudflare<br><a href=\"https://blog.cloudflare.com/post-quantum-warp\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://blog.cloudflare.com/post-quantum-warp</a></p>\n<p>脱敏文章标题-微信<br><a href=\"https://mp.weixin.qq.com/s/Cx4glqRTxpIbUv6MiAA-9w\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://mp.weixin.qq.com/s/Cx4glqRTxpIbUv6MiAA-9w</a></p>\n<p>GitHub 项目<br><a href=\"https://github.com/buzhidao10068/fluxdo\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://github.com/buzhidao10068/fluxdo</a></p>\n<p>GitHub 项目<br><a href=\"https://github.com/flutter/flutter\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">https://github.com/flutter/flutter</a></p>\n<p>附件</p>\n<p><img src=\"/uploads/original/0c/sample.jpg\" alt=\"黑板\" width=\"1920\" height=\"1080\"></p>"
+    }
+  ]
+}

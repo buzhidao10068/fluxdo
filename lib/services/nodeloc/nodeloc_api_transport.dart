@@ -75,6 +75,7 @@ class NodeLocApiTransport {
   final Dio _dio;
 
   NodeLocSession? get session => _session;
+  NodeLocSiteConfig get site => _site;
 
   static NodeLocSiteConfig _siteFor(
     String? apiBaseUrl,

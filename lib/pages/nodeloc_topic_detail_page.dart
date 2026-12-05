@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:app_icons/app_icons.dart';
 import 'package:common_ui/common_ui.dart';
-import 'package:fluxdo_render/fluxdo_render.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:positioned_sliver_list/positioned_sliver_list.dart';
@@ -11,12 +10,14 @@ import '../l10n/s.dart';
 import '../models/nodeloc_topic_detail.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
+import '../services/nodeloc/nodeloc_images.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_topic_detail_controller.dart';
 import '../services/nodeloc/nodeloc_topic_detail_service.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
+import '../widgets/nodeloc/nodeloc_post_content.dart';
 
 /// 以主题 ID 加载 NodeLoc 主题、首批帖子和当前会话权限。
 class NodeLocTopicDetailPage extends StatefulWidget {
@@ -35,6 +36,8 @@ class NodeLocTopicDetailPage extends StatefulWidget {
 
 class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   NodeLocSession? _ownedSession;
+  NodeLocSession? _ownedMediaSession;
+  NodeLocImages? _images;
   NodeLocApiTransport? _transport;
   NodeLocTopicDetailController? _controller;
   String? _acceptLanguage;
@@ -65,6 +68,10 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
           session: _ownedSession = NodeLocSession(NodeLocSiteConfig.production),
         );
     _transport = transport;
+    _images = NodeLocImages(
+      transport.session ??
+          (_ownedMediaSession = NodeLocSession(transport.site)),
+    );
     _controller = NodeLocTopicDetailController(
       NodeLocTopicDetailService(transport),
       widget.topicId,
@@ -73,6 +80,10 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   }
 
   void _closeController() {
+    _images?.close(force: true);
+    _images = null;
+    _ownedMediaSession?.dispose();
+    _ownedMediaSession = null;
     _controller?.dispose();
     _controller = null;
     _transport?.close(force: true);
@@ -144,6 +155,8 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     key: _contentKey,
                     detail: detail,
                     controller: controller,
+                    images: _images!,
+                    site: _transport!.site,
                   ),
           ),
         ),
@@ -157,10 +170,14 @@ class _TopicDetailContent extends StatefulWidget {
     super.key,
     required this.detail,
     required this.controller,
+    required this.images,
+    required this.site,
   });
 
   final NodeLocTopicDetail detail;
   final NodeLocTopicDetailController controller;
+  final NodeLocImages images;
+  final NodeLocSiteConfig site;
 
   @override
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
@@ -329,9 +346,10 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                         ),
-                      FluxdoRender(
-                        cookedHtml: post.html,
-                        selectionEnabled: false,
+                      NodeLocPostContent(
+                        html: post.html,
+                        images: widget.images,
+                        site: widget.site,
                       ),
                     ],
                   ),
