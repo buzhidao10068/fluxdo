@@ -7,6 +7,12 @@
 
 FluxDO 是为 [Linux.do](https://linux.do/) 社区打造的现代化移动和桌面客户端，基于 Flutter 开发，致力于为用户提供流畅、优雅的论坛浏览体验。
 
+## 平台可用性说明
+
+本分支正在进行 NodeLoc 适配。iOS、macOS、Linux 已有平台实现，但维护者目前没有相应测试设备，尚未完成这些平台的实机运行与升级验证，**不保证可用**。保留平台代码或构建配置不代表已经通过验收。
+
+Android 已完成部分真机验证，包括匿名节点目录加载、搜索、分页、刷新和断网重试；登录身份隔离、历史微应用任务及后台通知跨升级恢复仍待验收。Windows 已验证旧协议的原位升级行为，这不代表所有 NodeLoc 功能均已验收。下方的上游下载渠道及历史测试记录不代表本分支当前版本的完整验证结果。
+
 ## 下载
 
 <a href="https://github.com/lingyan000/fluxdo/releases"><img alt="Get it on GitHub" src="https://img.shields.io/github/v/release/lingyan000/fluxdo?style=for-the-badge&logo=github&label=GitHub%20Releases" /></a>
@@ -35,7 +41,7 @@ brew install --cask Lingyan000/tap/fluxdo
 ## 特性
 
 ### 核心功能
-- **跨平台支持**：Android、iOS、Windows、macOS、Linux
+- **跨平台实现**：Android、iOS、Windows、macOS、Linux；可用性边界见上方说明
 - **Material Design 3**：现代化 UI 设计，支持动态取色
 - **深色模式**：自动适配系统主题
 - **完整论坛功能**：浏览话题、发帖回复、搜索、通知
