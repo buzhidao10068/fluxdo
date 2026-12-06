@@ -1,5 +1,11 @@
 {
   "@@locale": "en",
+  "search_nodeLocPreview": "Overview",
+  "search_nodeLocTopics": "Topics",
+  "search_nodeLocPosts": "Posts",
+  "search_nodeLocNodes": "Nodes",
+  "search_nodeLocSuggestions": "Search suggestions",
+  "search_nodeLocRetryAfter": "Too many requests. Try again in {seconds} seconds",
   "search_advancedSearch": "Advanced search",
   "search_afterDate": "After {date}",
   "search_aiSearching": "Searching with AI…",

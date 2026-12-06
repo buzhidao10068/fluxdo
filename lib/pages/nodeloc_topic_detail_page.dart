@@ -24,10 +24,12 @@ class NodeLocTopicDetailPage extends StatefulWidget {
   const NodeLocTopicDetailPage({
     super.key,
     required this.topicId,
+    this.initialPostNumber,
     this.createTransport,
   });
 
   final int topicId;
+  final int? initialPostNumber;
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
 
   @override
@@ -162,6 +164,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     controller: controller,
                     images: _images!,
                     site: _transport!.site,
+                    initialPostNumber: widget.initialPostNumber,
                   ),
           ),
         ),
@@ -202,12 +205,14 @@ class _TopicDetailContent extends StatefulWidget {
     required this.controller,
     required this.images,
     required this.site,
+    this.initialPostNumber,
   });
 
   final NodeLocTopicDetail detail;
   final NodeLocTopicDetailController controller;
   final NodeLocImages images;
   final NodeLocSiteConfig site;
+  final int? initialPostNumber;
 
   @override
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
@@ -234,6 +239,11 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
           if (mounted) unawaited(_locate(postNumber, merged: true));
         });
       }
+    } else if (widget.initialPostNumber case final postNumber?
+        when postNumber > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_locate(postNumber));
+      });
     }
   }
 

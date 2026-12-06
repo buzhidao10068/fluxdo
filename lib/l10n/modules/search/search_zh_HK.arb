@@ -1,5 +1,11 @@
 {
   "@@locale": "zh_HK",
+  "search_nodeLocPreview": "綜合預覽",
+  "search_nodeLocTopics": "主題",
+  "search_nodeLocPosts": "帖子",
+  "search_nodeLocNodes": "節點",
+  "search_nodeLocSuggestions": "搜尋建議",
+  "search_nodeLocRetryAfter": "請求過於頻繁，請在 {seconds} 秒後重試",
   "search_advancedSearch": "高級搜索",
   "search_afterDate": "{date} 之後",
   "@search_afterDate": {

@@ -11,6 +11,7 @@ import '../l10n/s.dart';
 import '../models/nodeloc_topic.dart';
 import '../models/nodeloc_node.dart';
 import '../models/nodeloc_tag.dart';
+import '../models/nodeloc_search.dart';
 import '../providers/preferences_provider.dart';
 import '../providers/theme_provider.dart' show sharedPreferencesProvider;
 import '../services/nodeloc/nodeloc_api_transport.dart';
@@ -24,6 +25,7 @@ import '../widgets/topic/topic_card.dart';
 import 'nodeloc_directory_page.dart';
 import 'nodeloc_topic_detail_page.dart';
 import 'nodeloc_tags_page.dart';
+import 'nodeloc_search_page.dart';
 
 const _sortPreferenceKey = 'nodeloc_topics_sort';
 
@@ -172,6 +174,30 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
     if (mounted && tag != null) _selectTag(tag.name);
   }
 
+  Future<void> _openSearch() async {
+    final selection = await Navigator.of(context).push<NodeLocSearchSelection>(
+      InteractionPageRoute(
+        builder: (_) => NodeLocSearchPage(
+          node: _node,
+          nodeName: _nodeName,
+          createTransport: widget.createTransport,
+        ),
+      ),
+    );
+    if (!mounted || selection == null) return;
+    final hit = selection.hit;
+    if (hit.type == NodeLocSearchType.nodes) {
+      _node = hit.nodeSlug;
+      _nodeName = hit.title;
+      _tag = null;
+    } else if (hit.type == NodeLocSearchType.tags) {
+      _nodeName = selection.node == _node ? _nodeName : null;
+      _node = selection.node;
+      _tag = hit.tagName;
+    }
+    await _topics.setFilters(node: _node, tag: _tag);
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -210,6 +236,11 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
                 ),
               ),
         actions: [
+          IconButton(
+            tooltip: context.l10n.common_search,
+            icon: const Icon(Symbols.search_rounded),
+            onPressed: _openSearch,
+          ),
           if (_node != null)
             IconButton(
               tooltip: context.l10n.nodeLoc_clearNodeFilter,
@@ -346,7 +377,12 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
 }
 
 class _TopicCard extends ConsumerWidget {
-  const _TopicCard({super.key, required this.topic, this.onNodeTap, this.onTap});
+  const _TopicCard({
+    super.key,
+    required this.topic,
+    this.onNodeTap,
+    this.onTap,
+  });
 
   final NodeLocTopic topic;
   final VoidCallback? onNodeTap;

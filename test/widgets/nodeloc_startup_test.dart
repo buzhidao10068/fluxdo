@@ -48,6 +48,127 @@ class _TopicsAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  testWidgets('节点内搜索清除范围后选择标签，首页只刷新一次全站标签列表', (tester) async {
+    PlatformUtils.debugDesktopOverride = false;
+    addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    LocaleSettings.setLocale(AppLocale.zh);
+    final adapter = _TopicsAdapter(
+      respond: (options) => options.uri.path == '/api/v1/search'
+          ? '{"tags":[{"name":"vps","label":"标签命中"}]}'
+          : '{"topics":[]}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: TranslationProvider(
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppLocaleUtils.supportedLocales,
+            home: NodeLocTopicsPage(
+              node: 'old-node',
+              nodeName: '旧节点',
+              tag: 'old-tag',
+              createTransport: (language) => NodeLocApiTransport(
+                acceptLanguage: language,
+                    apiBaseUrl: 'https://www.nodeloc.com/api/v1',
+                adapter: adapter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'vps');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    tester.widget<InputChip>(find.byType(InputChip)).onDeleted!();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('标签命中'));
+    await tester.pumpAndSettle();
+    final requests = adapter.requests.where(
+      (r) => r.uri.path == '/api/v1/topics',
+    );
+    expect(requests, hasLength(2));
+    expect(requests.last.uri.queryParameters, {'tag': 'vps'});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  for (final isPost in [false, true]) {
+    testWidgets('首页搜索打开${isPost ? '帖子并定位楼层' : '主题'}只使用 NodeLoc 请求', (
+      tester,
+    ) async {
+      PlatformUtils.debugDesktopOverride = false;
+      addTearDown(() => PlatformUtils.debugDesktopOverride = null);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      LocaleSettings.setLocale(AppLocale.zh);
+      final session = NodeLocSession(NodeLocSiteConfig.production);
+      addTearDown(session.dispose);
+      final adapter = _TopicsAdapter(
+        respond: (options) {
+          if (options.uri.path == '/api/v1/search') {
+            return isPost
+                ? '{"posts":[{"id":502,"topic_id":42,"post_number":2,"topic_title":"搜索命中"}]}'
+                : '{"topics":[{"id":42,"title":"搜索命中"}]}';
+          }
+          if (options.uri.path == '/api/v1/topics/42') {
+            return options.uri.queryParameters.containsKey('after')
+                ? '{"topic":{"id":42,"title":"命中详情"},"posts":['
+                      '{"id":502,"post_number":2,"html":"<p>搜索目标二楼</p>"}]}'
+                : '{"topic":{"id":42,"title":"命中详情"},"posts":['
+                      '{"id":501,"post_number":1,"html":"<p>${'首帖 ' * 2000}</p>"}],"next_after":1}';
+          }
+          return '{"topics":[]}';
+        },
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MainApp(
+            createTransport: (language) => NodeLocApiTransport(
+              acceptLanguage: language,
+              session: session,
+              adapter: adapter,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('搜索'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'VPS');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('搜索命中'));
+      await tester.pumpAndSettle();
+      final page = tester.widget<NodeLocTopicDetailPage>(
+        find.byType(NodeLocTopicDetailPage),
+      );
+      expect(page.topicId, 42);
+      expect(page.initialPostNumber, isPost ? 2 : null);
+      expect(find.text('命中详情'), findsOneWidget);
+      if (isPost) {
+        expect(adapter.requests.last.uri.queryParameters, {'after': '1'});
+        expect(find.byKey(const ValueKey(502)).hitTestable(), findsOneWidget);
+      }
+      expect(
+        adapter.requests.every(
+          (request) => request.uri.path.startsWith('/api/v1/'),
+        ),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('首页主题卡按 ID 打开详情并只呈现响应中的首帖一次', (tester) async {
     PlatformUtils.debugDesktopOverride = false;
     addTearDown(() => PlatformUtils.debugDesktopOverride = null);
@@ -413,7 +534,10 @@ void main() {
       {'after': '1'},
     ]);
     expect(find.byKey(const ValueKey(502)).hitTestable(), findsOneWidget);
-    expect(tester.getTopLeft(find.byKey(const ValueKey(502))).dy, lessThan(500));
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey(502))).dy,
+      lessThan(500),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

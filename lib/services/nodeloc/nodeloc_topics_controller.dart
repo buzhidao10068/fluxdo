@@ -63,6 +63,14 @@ final class NodeLocTopicsController extends ChangeNotifier {
     return refresh();
   }
 
+  /// 搜索结果同时确定节点和标签，合并刷新避免中间筛选发出多余请求。
+  Future<void> setFilters({String? node, String? tag}) {
+    if (_node == node && _tag == tag) return Future<void>.value();
+    _node = node;
+    _tag = tag;
+    return refresh();
+  }
+
   Future<void> refresh() {
     _invalidateRequests();
     _identity = Object();
