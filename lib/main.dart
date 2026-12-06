@@ -39,6 +39,12 @@ import 'services/migration_service.dart';
 import 'services/navigation/app_route_observer.dart';
 import 'services/navigation/keyboard_focus_guard.dart';
 import 'services/nodeloc/nodeloc_api_transport.dart';
+import 'services/nodeloc/nodeloc_auth_controller.dart';
+import 'services/nodeloc/nodeloc_account_cache.dart';
+import 'services/nodeloc/nodeloc_session.dart';
+import 'services/nodeloc/nodeloc_site_config.dart';
+import 'services/storage/system_secret_store.dart';
+import 'widgets/auth/nodeloc_auth_scope.dart';
 import 'services/window_state_service.dart';
 import 'theme/app_background.dart';
 import 'theme/app_theme.dart';
@@ -390,9 +396,37 @@ class MainApp extends ConsumerStatefulWidget {
 }
 
 class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
+  NodeLocAuthController? _auth;
+  NodeLocSession? _session;
+
+  NodeLocApiTransport _createTransport(String language) =>
+      widget.createTransport?.call(language) ??
+      NodeLocApiTransport(
+        acceptLanguage: language,
+        session: _session!,
+        onUnauthorized: (scope) => unawaited(_auth!.expire(scope)),
+      );
+
   @override
   void initState() {
     super.initState();
+    if (widget.createTransport == null) {
+      final session = _session = NodeLocSession(NodeLocSiteConfig.production);
+      _auth = NodeLocAuthController(
+        session: session,
+        store: SystemSecretStore.instance,
+        createTransport: (session, language) => NodeLocApiTransport(
+          session: session,
+          acceptLanguage: language,
+        ),
+        clearCache: NodeLocAccountCache(session).clearScope,
+      );
+      unawaited(
+        _auth!.restore(
+          WidgetsBinding.instance.platformDispatcher.locale.toLanguageTag(),
+        ),
+      );
+    }
     // 在 MaterialApp 之前注册，拦住仍由历史平台配置送达的外部导航。
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -403,6 +437,8 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _auth?.dispose();
+    _session?.dispose();
     super.dispose();
   }
 
@@ -420,7 +456,7 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
 
   Route<void> _homeRoute() => InteractionPageRoute<void>(
     settings: const RouteSettings(name: Navigator.defaultRouteName),
-    builder: (_) => NodeLocTopicsPage(createTransport: widget.createTransport),
+    builder: (_) => NodeLocTopicsPage(createTransport: _createTransport),
   );
 
   @override
@@ -552,6 +588,13 @@ class _MainAppState extends ConsumerState<MainApp> with WidgetsBindingObserver {
                   if (Platform.isMacOS) {
                     acrylic.Window.overrideMacOSBrightness(dark: isDark);
                   }
+                }
+                final auth = _auth;
+                if (auth != null) {
+                  child = NodeLocAuthScope(
+                    controller: auth,
+                    child: child ?? const SizedBox.shrink(),
+                  );
                 }
                 Widget result = AnnotatedRegion<SystemUiOverlayStyle>(
                   value: SystemUiOverlayStyle(

@@ -359,6 +359,43 @@ void main() {
     expect(await cache.read('private'), '原来的结果');
   });
 
+  test('退出清理等待旧缓存操作完成，拒绝清理后排队的旧写入', () async {
+    final directory = await Directory.systemTemp.createTemp('nodeloc-clear-');
+    addTearDown(() async {
+      await Hive.close();
+      await directory.delete(recursive: true);
+    });
+    final session = NodeLocSession(_site);
+    addTearDown(session.dispose);
+    _alice(session);
+    final scope = session.scope;
+    final box = await Hive.openBox<Map>('clear_cache', path: directory.path);
+    final opened = Completer<Box<Map>>();
+    final opening = Completer<void>();
+    var hold = false;
+    final cache = NodeLocAccountCache(
+      session,
+      openBox: (_) {
+        if (!hold) return Future.value(box);
+        if (!opening.isCompleted) opening.complete();
+        return opened.future;
+      },
+    );
+    await cache.write('private', '旧账号缓存');
+    hold = true;
+    final write = expectLater(cache.write('private', '迟到写入'), _stale);
+    await opening.future;
+    session.setAnonymous();
+    final clear = cache.clearScope(scope);
+    final stale = expectLater(
+      cache.write('private', '不能写回', scope: scope),
+      _stale,
+    );
+    opened.complete(box);
+    await Future.wait([write, clear, stale]);
+    expect(box.isEmpty, isTrue);
+  });
+
   test('图片按会话生成内存键，媒体和外部请求从不带社区凭据', () async {
     final session = NodeLocSession(_site);
     final adapter = _Adapter(

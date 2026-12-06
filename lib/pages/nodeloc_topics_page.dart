@@ -27,6 +27,8 @@ import 'nodeloc_topic_detail_page.dart';
 import 'nodeloc_tags_page.dart';
 import 'nodeloc_search_page.dart';
 import 'nodeloc_notifications_page.dart';
+import 'nodeloc_auth_page.dart';
+import '../widgets/auth/nodeloc_auth_scope.dart';
 
 const _sortPreferenceKey = 'nodeloc_topics_sort';
 
@@ -235,6 +237,16 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
                           ),
                   ),
                 ),
+                if (NodeLocAuthScope.maybeOf(context) case final auth?)
+                  IconButton(
+                    tooltip: context.l10n.auth_nodeLocAccount,
+                    icon: const Icon(Symbols.account_circle_rounded),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      InteractionPageRoute(
+                        builder: (_) => NodeLocAuthPage(auth: auth),
+                      ),
+                    ),
+                  ),
                 TextButton.icon(
                   icon: const Icon(Symbols.notifications_rounded),
                   label: Text(context.l10n.common_notification),

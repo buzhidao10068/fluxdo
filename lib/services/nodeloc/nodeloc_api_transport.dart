@@ -17,6 +17,7 @@ class NodeLocApiTransport {
     String? apiBaseUrl,
     NodeLocSession? session,
     HttpClientAdapter? adapter,
+    this.onUnauthorized,
   }) : _session = session,
        _site = _siteFor(apiBaseUrl, session),
        _dio = Dio(
@@ -73,6 +74,7 @@ class NodeLocApiTransport {
   final NodeLocSession? _session;
   final NodeLocSiteConfig _site;
   final Dio _dio;
+  final void Function(NodeLocSessionScope scope)? onUnauthorized;
 
   NodeLocSession? get session => _session;
   NodeLocSiteConfig get site => _site;
@@ -101,6 +103,7 @@ class NodeLocApiTransport {
     Duration? receiveTimeout,
     void Function(int sent, int total)? onSendProgress,
     NodeLocSessionScope? scope,
+    int? expectedStatus,
   }) async => _send(
     method,
     path,
@@ -114,6 +117,7 @@ class NodeLocApiTransport {
     sendTimeout: sendTimeout,
     receiveTimeout: receiveTimeout,
     onSendProgress: onSendProgress,
+    expectedStatus: expectedStatus,
   );
 
   /// 上传 multipart 表单，支持取消、时限和上传进度。
@@ -156,6 +160,7 @@ class NodeLocApiTransport {
     Duration? sendTimeout,
     Duration? receiveTimeout,
     void Function(int sent, int total)? onSendProgress,
+    int? expectedStatus,
   }) async {
     if (scope != null && _session == null) {
       throw ArgumentError('旧 transport 不接受 NodeLoc 会话范围');
@@ -205,10 +210,22 @@ class NodeLocApiTransport {
     }
     if (capturedScope != null) _session!.requireCurrent(capturedScope);
     final statusCode = response.statusCode!;
-    if (statusCode == 204) return null;
     if (statusCode < 200 || statusCode >= 300) {
+      if (statusCode == 401 &&
+          capturedScope?.userId != null &&
+          !uri.path.startsWith('/api/v1/auth/')) {
+        onUnauthorized?.call(capturedScope!);
+      }
       throw _apiException(response, statusCode);
     }
+    if (expectedStatus != null && statusCode != expectedStatus) {
+      throw NodeLocProtocolException(
+        statusCode: statusCode,
+        body: response.data,
+        cause: const FormatException('响应状态不符合端点契约'),
+      );
+    }
+    if (statusCode == 204) return null;
     try {
       return jsonDecode(response.data ?? '');
     } on FormatException catch (error) {
