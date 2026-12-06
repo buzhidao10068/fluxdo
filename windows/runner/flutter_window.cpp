@@ -76,7 +76,10 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterImageCursor(flutter_controller_.get());
+#ifndef FLUXLOC_WINDOWS
+  // FluxLoc 试用版不接入 FluxDO 的安装更新入口。
   RegisterWindowsUpdate(flutter_controller_->engine()->messenger(), GetHandle());
+#endif
   DesktopMultiWindowSetWindowCreatedCallback([](void* controller) {
     auto* child = reinterpret_cast<flutter::FlutterViewController*>(controller);
     RegisterMiniAppWindowPlugins(child->engine());

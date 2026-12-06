@@ -49,6 +49,23 @@ dart run tool/project_prep.dart app
 dart run tool/flutterw.dart run -d windows
 ```
 
+## NodeLoc 分支的 Windows FluxLoc 安装包
+
+在 PowerShell 中设置 `$env:FLUXLOC_WINDOWS = '1'` 后执行 `just build -- windows --release`，
+Windows runner 会输出 `FluxLoc.exe`，使用 FluxLoc 窗口标题及产品标识，并关闭 FluxDO 安装更新入口。
+完成后执行 `Remove-Item Env:FLUXLOC_WINDOWS` 清除当前终端的构建开关。
+该开关仅控制 Windows 程序标识，不隔离 Flutter 数据目录，也不影响 Android、iOS、macOS 或 Linux。
+
+使用 Inno Setup 6 编译 `windows/setup-fluxloc.iss`。与原安装脚本一样，需要在脚本目录提供
+`ChineseSimplified.isl` 简体中文语言文件。版本直接读取 Release 目录中的 `FluxLoc.exe`，
+安装包写入 `dist/`；可通过编译器参数 `/DBundleDir=<绝对路径>` 指定其他构建目录。
+默认安装到当前用户的 `AppData/Local/Programs/FluxLoc`，使用独立于 FluxDO 的安装标识，
+并拒绝覆盖含 `fluxdo.exe` 的目录。曾安装旧 FluxLoc 协议验证包的机器应先卸载该测试包，
+避免安装器复用历史测试目录。打包前须确认 Release 目录来自当前源码，且未启用
+`FLUXLOC_PROTOCOL_UPGRADE_VALIDATION` 等本地测试构建开关。
+
+此入口供手动构建 NodeLoc 分支使用；现有发布 CI 仍使用 `windows/setup.iss`。
+
 ## Flutter SDK 与 UI 包
 
 项目通过 `.fvmrc` 固定 Flutter 3.50.0（Dart 3.14）。使用 FVM 时，在仓库根目录执行

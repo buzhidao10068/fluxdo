@@ -21,6 +21,11 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# 保留 Flutter 使用的目标名，单独为 FluxLoc 设置 Windows 程序名。
+if("$ENV{FLUXLOC_WINDOWS}" STREQUAL "1")
+  set_target_properties(${BINARY_NAME} PROPERTIES OUTPUT_NAME "FluxLoc")
+  target_compile_definitions(${BINARY_NAME} PRIVATE "FLUXLOC_WINDOWS")
+endif()
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
