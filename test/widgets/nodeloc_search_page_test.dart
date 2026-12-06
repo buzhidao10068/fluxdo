@@ -111,7 +111,7 @@ void main() {
     expect(find.byKey(const ValueKey('search-load-more')), findsNothing);
   });
 
-  testWidgets('建议失败仍能提交，用户结果不进入旧用户页，清空输入清空结果', (tester) async {
+  testWidgets('建议失败仍能提交，用户结果进入原生资料页，清空输入清空结果', (tester) async {
     final adapter = _Adapter();
     adapter.responses.addAll([
       ResponseBody.fromString('{"error":{"message":"建议不可用"}}', 503),
@@ -119,6 +119,9 @@ void main() {
         'users': [
           {'username': 'vps', 'name': '用户名称'},
         ],
+      }),
+      _json({
+        'user': {'id': 7, 'username': 'vps', 'name': '用户资料名称'},
       }),
     ]);
     await _open(tester, _page(adapter));
@@ -133,11 +136,17 @@ void main() {
     final tile = tester.widget<ListTile>(
       find.byKey(const ValueKey('search-hit-users:vps')),
     );
-    expect(tile.onTap, isNull);
+    expect(tile.onTap, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('search-hit-users:vps')));
+    await tester.pumpAndSettle();
+    expect(find.text('用户资料名称'), findsOneWidget);
+    expect(adapter.requests.last.uri.path, '/api/v1/users/vps');
+    Navigator.of(tester.element(find.text('用户资料名称'))).pop();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('清除'));
     await tester.pumpAndSettle();
     expect(find.text('用户名称'), findsNothing);
-    expect(adapter.requests, hasLength(2));
+    expect(adapter.requests, hasLength(3));
   });
 
   testWidgets('查询建议提交其原文，移除节点后搜索不再携带节点', (tester) async {

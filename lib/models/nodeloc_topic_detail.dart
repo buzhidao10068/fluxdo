@@ -1,4 +1,5 @@
 import 'nodeloc_topic.dart';
+import 'nodeloc_display_title.dart';
 
 /// NodeLoc 主题详情及已加载帖子，权限只对当前会话有效。
 final class NodeLocTopicDetail {
@@ -61,6 +62,8 @@ final class NodeLocTopicPost {
     required this.html,
     this.author,
     this.authorTitle,
+    this.authorTitleStyle,
+    this.authorTitleSource,
   });
 
   final int id;
@@ -68,6 +71,14 @@ final class NodeLocTopicPost {
   final String html;
   final String? author;
   final String? authorTitle;
+  final NodeLocTitleStyle? authorTitleStyle;
+  final String? authorTitleSource;
+
+  NodeLocDisplayTitle get displayTitle => NodeLocDisplayTitle(
+    text: authorTitle,
+    source: authorTitleSource,
+    style: authorTitleStyle,
+  );
 
   factory NodeLocTopicPost.fromJson(Object? json) {
     if (json is! Map<String, dynamic> ||
@@ -86,6 +97,10 @@ final class NodeLocTopicPost {
       html: json['html'] as String,
       author: json['author'] as String?,
       authorTitle: json['author_title'] as String?,
+      authorTitleStyle: NodeLocTitleStyle.fromJson(json['author_title_style']),
+      authorTitleSource: json['author_title_source'] is String
+          ? json['author_title_source'] as String
+          : null,
     );
   }
 }

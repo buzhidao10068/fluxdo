@@ -1,0 +1,276 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fluxdo/l10n/s.dart';
+import 'package:fluxdo/models/nodeloc_display_title.dart';
+import 'package:fluxdo/pages/nodeloc_topic_detail_page.dart';
+import 'package:fluxdo/pages/nodeloc_user_profile_page.dart';
+import 'package:fluxdo/providers/theme_provider.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
+import 'package:fluxdo/widgets/nodeloc/nodeloc_user_title.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+final class _Adapter implements HttpClientAdapter {
+  final requests = <RequestOptions>[];
+  final responses = <ResponseBody>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? body, [
+    Future<void>? cancelFuture,
+  ]) async {
+    requests.add(options);
+    return responses.removeAt(0);
+  }
+
+  @override
+  void close({bool force = false}) {}
+
+  NodeLocApiTransport transport(String language) => NodeLocApiTransport(
+    acceptLanguage: language,
+    apiBaseUrl: 'https://www.nodeloc.com/api/v1',
+    adapter: this,
+  );
+}
+
+ResponseBody _json(Object value, {int status = 200}) =>
+    ResponseBody.fromString(jsonEncode(value), status);
+
+Map<String, Object?> _profile({Map<String, Object?> user = const {}}) => {
+  'user': {'id': 7, 'username': 'reader', ...user},
+};
+
+Future<void> _open(WidgetTester tester, Widget home) async {
+  LocaleSettings.setLocale(AppLocale.zh);
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      child: TranslationProvider(
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: AppLocaleUtils.supportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: home,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('缺失头衔、统计及隐私字段时仍显示资料，不补零', (tester) async {
+    final adapter = _Adapter()..responses.add(_json(_profile()));
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    expect(find.text('@reader'), findsOneWidget);
+    expect(find.text('收到的赞成票'), findsNothing);
+    expect(find.text('访问天数'), findsNothing);
+    expect(find.text('0'), findsNothing);
+    expect(find.byType(Chip), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('刷新为隐私响应后清除段位和声望，显式零值仍显示', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json({
+          ..._profile(user: {'trust_level': 4, 'tier_name': '钻石'}),
+          'stats': {'votes_received': 448},
+        }),
+        _json({
+          ..._profile(),
+          'stats': {'post_count': 0},
+        }),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    expect(find.textContaining('钻石'), findsOneWidget);
+    expect(find.text('收到的赞成票'), findsOneWidget);
+    expect(find.text('448'), findsOneWidget);
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Chip), findsNothing);
+    expect(find.text('收到的赞成票'), findsNothing);
+    expect(find.text('448'), findsNothing);
+    expect(find.text('帖子'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('未知用户呈现 404 状态并可重试', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json({
+          'error': {'code': 'not_found', 'message': '用户不存在'},
+        }, status: 404),
+        _json(_profile()),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    expect(find.text('用户不存在'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('@reader'), findsOneWidget);
+    expect(find.text('用户不存在'), findsNothing);
+    expect(adapter.requests.map((request) => request.uri.path), [
+      '/api/v1/users/reader',
+      '/api/v1/users/reader',
+    ]);
+  });
+
+  testWidgets('帖子作者打开卡片再进入完整资料，返回保留主题', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json({
+          'topic': {'id': 42, 'title': '主题保留'},
+          'posts': [
+            {
+              'id': 1,
+              'post_number': 1,
+              'html': '<p>正文</p>',
+              'author': 'reader',
+              'author_title': '作者头衔',
+              'author_title_style': {'color': '#e4c862', 'effect': 'rainbow'},
+            },
+          ],
+        }),
+        _json(_profile(user: {'title': '资料头衔'})),
+        _json(_profile(user: {'title': '资料头衔'})),
+      ]);
+    await _open(
+      tester,
+      NodeLocTopicDetailPage(topicId: 42, createTransport: adapter.transport),
+    );
+    expect(find.text('作者头衔'), findsOneWidget);
+    await tester.tap(find.text('reader'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看资料'), findsOneWidget);
+    expect(find.text('资料头衔'), findsOneWidget);
+    await tester.tap(find.text('查看资料'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NodeLocUserProfilePage), findsOneWidget);
+    expect(find.text('查看资料'), findsNothing);
+    expect(find.text('@reader'), findsOneWidget);
+    Navigator.of(tester.element(find.text('@reader'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('主题保留'), findsOneWidget);
+    expect(find.text('作者头衔'), findsOneWidget);
+    expect(find.text('查看资料'), findsNothing);
+    expect(adapter.requests.map((request) => request.uri.path), [
+      '/api/v1/topics/42',
+      '/api/v1/users/reader',
+      '/api/v1/users/reader',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (source, hasTier, expected) in [
+    ('tier', true, 1),
+    ('tier', false, 1),
+    ('achievement', true, 2),
+  ]) {
+    testWidgets('头衔来源 $source，独立段位 $hasTier，按来源去重', (tester) async {
+      final adapter = _Adapter()
+        ..responses.add(
+          _json(
+            _profile(
+              user: {
+                'title': '钻石',
+                'title_source': source,
+                if (hasTier) 'tier_name': '钻石',
+              },
+            ),
+          ),
+        );
+      await _open(
+        tester,
+        NodeLocUserProfilePage(
+          username: 'reader',
+          createTransport: adapter.transport,
+        ),
+      );
+      expect(find.text('钻石'), findsNWidgets(expected));
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('头衔 $brightness 主题、放大字体和减少动效下静态可读', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: brightness),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              disableAnimations: true,
+              textScaler: TextScaler.linear(2),
+            ),
+            child: Scaffold(
+              body: Column(
+                children: [
+                  NodeLocUserTitle(
+                    title: NodeLocDisplayTitle(
+                      text: '只有背景',
+                      style: NodeLocTitleStyle.fromJson({'bg': '#000000'}),
+                    ),
+                  ),
+                  NodeLocUserTitle(
+                    title: NodeLocDisplayTitle(
+                      text: '未知特效',
+                      style: NodeLocTitleStyle.fromJson({
+                        'color': 'invalid',
+                        'bg': '#fff',
+                        'effect': 'future',
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('只有背景'), findsOneWidget);
+      expect(find.text('未知特效'), findsOneWidget);
+      final text = tester.widget<Text>(find.text('只有背景'));
+      final container = tester.widget<Container>(
+        find
+            .ancestor(of: find.text('只有背景'), matching: find.byType(Container))
+            .first,
+      );
+      final fill = (container.decoration as BoxDecoration).color!;
+      final luminance = [
+        text.style!.color!.computeLuminance(),
+        fill.computeLuminance(),
+      ]..sort();
+      expect(
+        (luminance.last + 0.05) / (luminance.first + 0.05),
+        greaterThan(4.5),
+      );
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

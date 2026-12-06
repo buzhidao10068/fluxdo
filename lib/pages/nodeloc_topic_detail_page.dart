@@ -18,6 +18,8 @@ import '../services/nodeloc/nodeloc_topic_detail_service.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
+import '../widgets/nodeloc/nodeloc_user_title.dart';
+import 'nodeloc_user_profile_page.dart';
 
 /// 以主题 ID 加载 NodeLoc 主题、首批帖子和当前会话权限。
 class NodeLocTopicDetailPage extends StatefulWidget {
@@ -165,6 +167,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     images: _images!,
                     site: _transport!.site,
                     initialPostNumber: widget.initialPostNumber,
+                    createTransport: widget.createTransport,
                   ),
           ),
         ),
@@ -206,6 +209,7 @@ class _TopicDetailContent extends StatefulWidget {
     required this.images,
     required this.site,
     this.initialPostNumber,
+    this.createTransport,
   });
 
   final NodeLocTopicDetail detail;
@@ -213,6 +217,7 @@ class _TopicDetailContent extends StatefulWidget {
   final NodeLocImages images;
   final NodeLocSiteConfig site;
   final int? initialPostNumber;
+  final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
 
   @override
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
@@ -397,12 +402,22 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
                       if (post.author != null || post.authorTitle != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            [post.author, post.authorTitle]
-                                .whereType<String>()
-                                .where((value) => value.isNotEmpty)
-                                .join(' · '),
-                            style: Theme.of(context).textTheme.titleSmall,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (post.author?.isNotEmpty ?? false)
+                                TextButton(
+                                  onPressed: () => showNodeLocUserCard(
+                                    context,
+                                    username: post.author!,
+                                    createTransport: widget.createTransport,
+                                  ),
+                                  child: Text(post.author!),
+                                ),
+                              NodeLocUserTitle(title: post.displayTitle),
+                            ],
                           ),
                         ),
                       NodeLocPostContent(

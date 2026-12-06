@@ -15,6 +15,7 @@ import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../widgets/common/paged_list_footer.dart';
 import 'nodeloc_topic_detail_page.dart';
+import 'nodeloc_user_profile_page.dart';
 
 /// 返回结果时保留搜索范围，避免全站标签又被调用页的旧节点限制。
 class NodeLocSearchSelection {
@@ -121,6 +122,17 @@ class _NodeLocSearchPageState extends State<NodeLocSearchPage> {
             builder: (_) => NodeLocTopicDetailPage(
               topicId: topicId,
               initialPostNumber: hit.postNumber,
+              createTransport: widget.createTransport,
+            ),
+          ),
+        ),
+      );
+    } else if (hit.type == NodeLocSearchType.users && hit.username != null) {
+      unawaited(
+        Navigator.of(context).push<void>(
+          InteractionPageRoute(
+            builder: (_) => NodeLocUserProfilePage(
+              username: hit.username!,
               createTransport: widget.createTransport,
             ),
           ),
@@ -240,8 +252,7 @@ class _NodeLocSearchPageState extends State<NodeLocSearchPage> {
     key: ValueKey('search-hit-${hit.key}'),
     title: Text(hit.title),
     subtitle: hit.subtitle == null ? null : Text(hit.subtitle!),
-    // F16 尚未迁移用户资料，不能进入旧站用户页。
-    onTap: hit.type == NodeLocSearchType.users ? null : () => _openHit(hit),
+    onTap: () => _openHit(hit),
   );
 
   Widget _results() {
