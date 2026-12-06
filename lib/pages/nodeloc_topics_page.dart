@@ -26,6 +26,7 @@ import 'nodeloc_directory_page.dart';
 import 'nodeloc_topic_detail_page.dart';
 import 'nodeloc_tags_page.dart';
 import 'nodeloc_search_page.dart';
+import 'nodeloc_notifications_page.dart';
 
 const _sortPreferenceKey = 'nodeloc_topics_sort';
 
@@ -215,26 +216,40 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
       ),
       appBar: AppBar(
         title: Text(_nodeName ?? _node ?? context.l10n.category_nodeLocTitle),
-        bottom: _tag == null
-            ? null
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: InputChip(
-                          label: Text(_tag!, overflow: TextOverflow.ellipsis),
-                          onDeleted: () => _selectTag(null),
-                          deleteButtonTooltipMessage:
-                              context.l10n.nodeLoc_clearTagFilter,
-                        ),
-                      ),
-                    ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _tag == null
+                        ? null
+                        : InputChip(
+                            label: Text(_tag!, overflow: TextOverflow.ellipsis),
+                            onDeleted: () => _selectTag(null),
+                            deleteButtonTooltipMessage:
+                                context.l10n.nodeLoc_clearTagFilter,
+                          ),
                   ),
                 ),
-              ),
+                TextButton.icon(
+                  icon: const Icon(Symbols.notifications_rounded),
+                  label: Text(context.l10n.common_notification),
+                  onPressed: () => Navigator.of(context).push<void>(
+                    InteractionPageRoute(
+                      builder: (_) => NodeLocNotificationsPage(
+                        createTransport: widget.createTransport,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
         actions: [
           IconButton(
             tooltip: context.l10n.common_search,

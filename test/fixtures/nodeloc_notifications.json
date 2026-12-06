@@ -1,0 +1,37 @@
+{
+  "all": {
+    "next_before": 440412,
+    "notifications": [
+      {"id": 441169, "kind": "vote", "actor": "Kingjames", "actor_count": 3, "topic_id": 120887, "topic_title": "抽一个 Gmail 账号 + Gemini Pixel Pro", "post_number": 5, "post_id": 1094184, "actor_avatar": "https://static.nodeloc.com/original/92/92c7918a94f8ec118a9f29ddf768df7f51930b11.jpg", "following_actor": false, "data": {}, "read": true, "created_at": "2026-12-06T07:37:26.535147+08:00"},
+      {"id": 440412, "kind": "mention", "actor": "info", "actor_count": 1, "topic_id": 120471, "topic_title": "【独立网页游戏分享】Three.js / WebGL2 制作的 4 款免费即开即玩浏览器小游戏", "post_number": 5, "post_id": 1094452, "actor_avatar": null, "following_actor": false, "data": {"excerpt": "太感谢 @buzhidao10068 深度体验《孤星破暗》还一路打进后期无尽模式！非常欢迎你在这里晒存档和流派截图～ 你提的无尽后期建议很有意思：把 13 颗环绕行星（满 6 级升华）、8 种恒星武器…"}, "read": true, "created_at": "2026-12-05T22:22:46.010913+08:00"}
+    ],
+    "unread": 0
+  },
+  "all_next": {
+    "next_before": 439921,
+    "notifications": [
+      {"id": 440176, "kind": "reply", "actor": "user80", "actor_count": 1, "topic_id": 120887, "topic_title": "抽一个 Gmail 账号 + Gemini Pixel Pro", "post_number": 26, "post_id": 1094374, "actor_avatar": "https://static.nodeloc.com/original/9b/9bcc6fb595312e9d1c072298e24effd51ad91bb5.jpg", "following_actor": false, "data": {"pref": "reply_comment", "excerpt": "真的假的，那必须参与了", "reply_to": "comment"}, "read": true, "created_at": "2026-12-05T21:44:36.618121+08:00"},
+      {"id": 439921, "kind": "reply", "actor": "kevin387", "actor_count": 1, "topic_id": 120885, "topic_title": "freedns的域名注册新要求", "post_number": 5, "post_id": 1094270, "actor_avatar": null, "following_actor": false, "data": {"pref": "reply_comment", "excerpt": "之后生效时，绑定账户不需要年限，未绑定直接注册需要", "reply_to": "comment"}, "read": true, "created_at": "2026-12-05T20:59:39.403179+08:00"}
+    ],
+    "unread": 0
+  },
+  "reply_next": {
+    "next_before": 437260,
+    "notifications": [
+      {"id": 439607, "kind": "reply", "actor": "James", "actor_count": 1, "topic_id": 120887, "topic_title": "抽一个 Gmail 账号 + Gemini Pixel Pro", "post_number": 9, "post_id": 1094191, "actor_avatar": "https://static.nodeloc.com/original/94/94009fcd4371c9b48a04114115ab8b6981b45476.gif", "following_actor": false, "data": {"pref": "reply_comment", "excerpt": "高估我了", "reply_to": "comment"}, "read": true, "created_at": "2026-12-05T20:11:14.675194+08:00"},
+      {"id": 437260, "kind": "reply", "actor": "q97575314", "actor_count": 1, "topic_id": 120859, "topic_title": "帖子 HTML 渲染测试", "post_number": 2, "post_id": 1093781, "actor_avatar": "https://static.nodeloc.com/original/21/218060c73de6e2dd1a7ef3c5c904d2a05b46262d.jpg", "following_actor": false, "data": {"excerpt": "什么都看不到啊", "reply_to": "topic"}, "read": true, "created_at": "2026-12-05T15:43:48.805437+08:00"}
+    ],
+    "unread": 0
+  },
+  "all_tail": {"next_before": null, "notifications": [], "unread": 0},
+  "reply_tail": {"next_before": null, "notifications": [], "unread": 0},
+  "unread": {"next_before": null, "notifications": [], "unread": 0},
+  "reply": {
+    "next_before": 439921,
+    "notifications": [
+      {"id": 440176, "kind": "reply", "actor": "user80", "actor_count": 1, "topic_id": 120887, "topic_title": "抽一个 Gmail 账号 + Gemini Pixel Pro", "post_number": 26, "post_id": 1094374, "actor_avatar": "https://static.nodeloc.com/original/9b/9bcc6fb595312e9d1c072298e24effd51ad91bb5.jpg", "following_actor": false, "data": {"pref": "reply_comment", "excerpt": "真的假的，那必须参与了", "reply_to": "comment"}, "read": true, "created_at": "2026-12-05T21:44:36.618121+08:00"},
+      {"id": 439921, "kind": "reply", "actor": "kevin387", "actor_count": 1, "topic_id": 120885, "topic_title": "freedns的域名注册新要求", "post_number": 5, "post_id": 1094270, "actor_avatar": null, "following_actor": false, "data": {"pref": "reply_comment", "excerpt": "之后生效时，绑定账户不需要年限，未绑定直接注册需要", "reply_to": "comment"}, "read": true, "created_at": "2026-12-05T20:59:39.403179+08:00"}
+    ],
+    "unread": 0
+  }
+}
