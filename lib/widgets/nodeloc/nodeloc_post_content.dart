@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:fluxdo_render/fluxdo_render.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../models/nodeloc_video.dart';
 import '../../services/nodeloc/nodeloc_images.dart';
 import '../../services/nodeloc/nodeloc_site_config.dart';
+import '../../services/nodeloc/nodeloc_videos_service.dart';
 
 /// 正文资源使用网站 origin，与 API 路径和旧站资源解析保持独立。
 Uri? resolveNodeLocContentUrl(NodeLocSiteConfig site, String reference) {
@@ -108,11 +111,13 @@ class NodeLocPostContent extends StatefulWidget {
     required this.html,
     required this.site,
     required this.images,
+    this.videos,
   });
 
   final String html;
   final NodeLocSiteConfig site;
   final NodeLocImages images;
+  final NodeLocVideosService? videos;
 
   @override
   State<NodeLocPostContent> createState() => _NodeLocPostContentState();
@@ -122,6 +127,8 @@ class _NodeLocPostContentState extends State<NodeLocPostContent> {
   late String _html;
   List<BlockNode>? _nodes;
   String? _fallback;
+  final _uploadIds = <String, String>{};
+  CancelToken? _videoRequest;
 
   @override
   void initState() {
@@ -132,15 +139,42 @@ class _NodeLocPostContentState extends State<NodeLocPostContent> {
   @override
   void didUpdateWidget(covariant NodeLocPostContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.html != oldWidget.html || widget.site != oldWidget.site) {
+    if (widget.html != oldWidget.html ||
+        widget.site != oldWidget.site ||
+        widget.videos != oldWidget.videos) {
       _prepare();
     }
   }
 
   void _prepare() {
+    _videoRequest?.cancel();
+    _videoRequest = null;
+    _uploadIds.clear();
     _fallback = null;
     _nodes = null;
-    _html = prepareNodeLocHtml(widget.html, widget.site);
+    final fragment = html.parseFragment(widget.html);
+    for (final video in fragment.querySelectorAll(
+      'div.video-embed[data-provider="upload"]',
+    )) {
+      final legacy = resolveNodeLocContentUrl(
+        widget.site,
+        video.attributes['data-src'] ?? '',
+      );
+      final id = video.attributes['data-video-id'] ?? '';
+      final service = widget.videos;
+      String? reference = legacy?.toString();
+      if (reference == null &&
+          service != null &&
+          NodeLocVideo.isValidSha1(id)) {
+        reference = service.endpoint(id).toString();
+        _uploadIds[reference] = id;
+      }
+      if (reference != null) {
+        video.querySelectorAll('a').forEach((anchor) => anchor.remove());
+        video.nodes.add(dom.Element.tag('a')..attributes['href'] = reference);
+      }
+    }
+    _html = prepareNodeLocHtml(fragment.outerHtml, widget.site);
     try {
       _nodes = ParagraphParser().parse(_html);
     } catch (_) {
@@ -150,8 +184,42 @@ class _NodeLocPostContentState extends State<NodeLocPostContent> {
   }
 
   void _open(BuildContext context, String reference) {
+    final id = _uploadIds[reference];
+    if (id != null) {
+      unawaited(_openUpload(id));
+      return;
+    }
     final uri = resolveNodeLocContentUrl(widget.site, reference);
     if (uri != null) unawaited(_launch(uri));
+  }
+
+  Future<void> _openUpload(String id) async {
+    final service = widget.videos;
+    if (service == null || _videoRequest != null) return;
+    final request = CancelToken();
+    _videoRequest = request;
+    final scope = service.session?.scope;
+    try {
+      final video = await service.detail(
+        id,
+        scope: scope,
+        cancelToken: request,
+      );
+      if (!mounted || request.isCancelled || widget.videos != service) return;
+      if (scope != null && !service.session!.isCurrent(scope)) return;
+      final uri = service.playbackUri(video);
+      if (uri != null) await _launch(uri);
+    } catch (_) {
+      // 请求失败或视频尚未就绪时保留卡片，下一次点击重新查询。
+    } finally {
+      if (identical(_videoRequest, request)) _videoRequest = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _videoRequest?.cancel();
+    super.dispose();
   }
 
   Future<void> _launch(Uri uri) async {

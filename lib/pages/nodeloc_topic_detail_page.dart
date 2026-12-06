@@ -15,6 +15,7 @@ import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_topic_detail_controller.dart';
 import '../services/nodeloc/nodeloc_topic_detail_service.dart';
+import '../services/nodeloc/nodeloc_videos_service.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
@@ -43,6 +44,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   NodeLocSession? _ownedMediaSession;
   NodeLocImages? _images;
   NodeLocApiTransport? _transport;
+  NodeLocVideosService? _videos;
   NodeLocTopicDetailController? _controller;
   String? _acceptLanguage;
   final _contentKey = GlobalKey<_TopicDetailContentState>();
@@ -72,6 +74,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
           session: _ownedSession = NodeLocSession(NodeLocSiteConfig.production),
         );
     _transport = transport;
+    _videos = NodeLocVideosService(transport);
     _images = NodeLocImages(
       transport.session ??
           (_ownedMediaSession = NodeLocSession(transport.site)),
@@ -92,6 +95,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     _controller = null;
     _transport?.close(force: true);
     _transport = null;
+    _videos = null;
     _ownedSession?.dispose();
     _ownedSession = null;
   }
@@ -165,6 +169,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     detail: detail,
                     controller: controller,
                     images: _images!,
+                    videos: _videos!,
                     site: _transport!.site,
                     initialPostNumber: widget.initialPostNumber,
                     createTransport: widget.createTransport,
@@ -207,6 +212,7 @@ class _TopicDetailContent extends StatefulWidget {
     required this.detail,
     required this.controller,
     required this.images,
+    required this.videos,
     required this.site,
     this.initialPostNumber,
     this.createTransport,
@@ -215,6 +221,7 @@ class _TopicDetailContent extends StatefulWidget {
   final NodeLocTopicDetail detail;
   final NodeLocTopicDetailController controller;
   final NodeLocImages images;
+  final NodeLocVideosService videos;
   final NodeLocSiteConfig site;
   final int? initialPostNumber;
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
@@ -423,6 +430,7 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
                       NodeLocPostContent(
                         html: post.html,
                         images: widget.images,
+                        videos: widget.videos,
                         site: widget.site,
                       ),
                     ],

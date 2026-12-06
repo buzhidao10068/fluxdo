@@ -1,0 +1,14 @@
+{
+  "_comment": "用户提供的主题 120859 首帖上传节点及视频详情最小样本；不包含账号权限字段。",
+  "html": "<div class=\"video-embed\" data-provider=\"upload\" data-video-id=\"9b0c11c9cb51ec7f8ec33af8b8ba6546ecae988c\"></div>",
+  "video": {
+    "sha1": "9b0c11c9cb51ec7f8ec33af8b8ba6546ecae988c",
+    "status": "ready",
+    "width": 792,
+    "height": 66,
+    "duration": 3,
+    "hls_url": "https://static.nodeloc.com/video/9b/9b0c11c9cb51ec7f8ec33af8b8ba6546ecae988c/master.m3u8",
+    "poster_url": "https://static.nodeloc.com/video/9b/9b0c11c9cb51ec7f8ec33af8b8ba6546ecae988c/poster.jpg",
+    "hls_fallback_url": "/uploads/video/9b/9b0c11c9cb51ec7f8ec33af8b8ba6546ecae988c/master.m3u8"
+  }
+}
