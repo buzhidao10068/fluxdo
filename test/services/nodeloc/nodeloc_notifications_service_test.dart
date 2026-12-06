@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/models/nodeloc_notification.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_api_exception.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_notifications_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_notifications_service.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
@@ -80,6 +81,455 @@ Future<void> _waitUntil(bool Function() ready) async {
 }
 
 void main() {
+  test('三种已读请求严格发送对象并要求 204，重复标记安全', () async {
+    final h = _Harness((_) async => ResponseBody.fromString('', 204));
+    await h.service.markRead(id: 240);
+    await h.service.markRead(id: 240);
+    await h.service.markRead(upToId: 240);
+    await h.service.markRead();
+    expect(h.adapter.requests.map((r) => jsonDecode(r.data as String)), [
+      {'id': 240},
+      {'id': 240},
+      {'up_to_id': 240},
+      {},
+    ]);
+    for (final request in h.adapter.requests) {
+      expect(request.method, 'POST');
+      expect(request.uri.path, '/api/v1/notifications/read');
+      expect(request.headers['authorization'], 'Bearer account-a');
+      expect(
+        request.headers.keys.map((k) => k.toLowerCase()),
+        isNot(contains('cookie')),
+      );
+    }
+    await expectLater(
+      h.service.markRead(id: 1, upToId: 2),
+      throwsArgumentError,
+    );
+    await expectLater(h.service.markRead(id: 0), throwsArgumentError);
+    final invalid = _Harness((_) async => _json({}));
+    await expectLater(
+      invalid.service.markRead(),
+      throwsA(isA<NodeLocProtocolException>()),
+    );
+  });
+
+  test('写失败保留通知，显式重试后刷新未读筛选与账号总数', () async {
+    var writes = 0;
+    final h = _Harness((r) async {
+      if (r.method == 'POST') {
+        return ++writes == 1
+            ? _json({}, 503)
+            : ResponseBody.fromString('', 204);
+      }
+      return _json(_page(writes < 2 ? [240] : [], unread: writes < 2 ? 1 : 0));
+    });
+    await h.controller.setFilter(NodeLocNotificationFilter.unread);
+    await h.controller.markRead(id: 240);
+    expect(h.controller.notifications.single.id, 240);
+    expect(h.controller.unread, 1);
+    expect(h.controller.readError, isA<NodeLocApiException>());
+    await h.controller.retryMarkRead();
+    expect(writes, 2);
+    expect(h.controller.readError, isNull);
+    expect(h.controller.notifications, isEmpty);
+    expect(h.controller.unread, 0);
+    expect(h.adapter.requests.last.queryParameters['filter'], 'unread');
+  });
+
+  for (final seconds in [2, null]) {
+    testWidgets('已读限流 $seconds 秒期间拦截所有写入，到期仅允许手动重试', (tester) async {
+      Future<void> settleRequest(Future<void> request) async {
+        var completed = false;
+        final pending = request.whenComplete(() => completed = true);
+        for (var attempt = 0; attempt < 100 && !completed; attempt++) {
+          await tester.pump(const Duration(milliseconds: 1));
+        }
+        expect(completed, isTrue, reason: '模拟请求应在限流计时结束前完成');
+        await pending;
+      }
+
+      var writes = 0;
+      final h = _Harness((r) async {
+        if (r.method != 'POST') return _json(_page([240]));
+        return ++writes == 1
+            ? ResponseBody.fromString(
+                '{}',
+                429,
+                headers: {
+                  if (seconds != null) 'retry-after': ['$seconds'],
+                },
+              )
+            : ResponseBody.fromString('', 204);
+      });
+      await settleRequest(h.controller.markRead(id: 240));
+      expect(h.controller.isReadRateLimited, isTrue);
+      await h.controller.retryMarkRead();
+      await h.controller.markRead(id: 241);
+      await h.controller.markRead(upToId: 241);
+      await h.controller.markRead();
+      await tester.pump(Duration(seconds: (seconds ?? 60) - 1));
+      await h.controller.retryMarkRead();
+      expect(writes, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.controller.canMarkRead, isTrue);
+      expect(writes, 1);
+      await settleRequest(h.controller.retryMarkRead());
+      expect(writes, 2);
+      expect(h.controller.readError, isNull);
+      expect(
+        jsonDecode(
+          h.adapter.requests.where((r) => r.method == 'POST').last.data
+              as String,
+        ),
+        {'id': 240},
+      );
+    });
+  }
+
+  test('账号切换隔离限流并清除旧重试参数，切回原账号仍遵守等待', () async {
+    var writes = 0;
+    final h = _Harness((r) async {
+      if (r.method != 'POST') return _json(_page([]));
+      return ++writes == 1
+          ? ResponseBody.fromString(
+              '{}',
+              429,
+              headers: {
+                'retry-after': ['120'],
+              },
+            )
+          : ResponseBody.fromString('', 204);
+    });
+    await h.controller.markRead(id: 240);
+    expect(h.controller.isReadRateLimited, isTrue);
+    h.session.setAccount(userId: 2, bearerToken: 'account-b');
+    expect(h.controller.isReadRateLimited, isFalse);
+    expect(h.controller.readError, isNull);
+    await h.controller.retryMarkRead();
+    expect(writes, 1);
+    await h.controller.markRead(id: 241);
+    expect(writes, 2);
+    expect(
+      h.adapter.requests
+          .where((r) => r.method == 'POST')
+          .last
+          .headers['authorization'],
+      'Bearer account-b',
+    );
+    h.session.setAccount(userId: 1, bearerToken: 'account-a-new');
+    expect(h.controller.isReadRateLimited, isTrue);
+    await h.controller.markRead();
+    expect(writes, 2);
+  });
+
+  testWidgets('控制器销毁和语言重建保留限流，其他站点不受影响，到期不自动提交', (tester) async {
+    final h = _Harness(
+      (r) async => r.method == 'POST'
+          ? ResponseBody.fromString(
+              '{}',
+              429,
+              headers: {
+                'retry-after': ['5'],
+              },
+            )
+          : _json(_page([])),
+    );
+    // 用临时页面控制器触发限流，再销毁它；共享会话继续持有等待。
+    final original = NodeLocNotificationsController(h.service);
+    final pending = original.markRead(id: 240);
+    for (var i = 0; i < 100 && !original.isReadRateLimited; i++) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(original.isReadRateLimited, isTrue);
+    await pending;
+    original.dispose();
+    final transport = NodeLocApiTransport(
+      session: h.session,
+      acceptLanguage: 'en',
+      adapter: h.adapter,
+    );
+    final reopened = NodeLocNotificationsController(
+      NodeLocNotificationsService(transport),
+    );
+    addTearDown(() {
+      reopened.dispose();
+      transport.close();
+    });
+    final otherSite = NodeLocSession(
+      NodeLocSiteConfig(siteOrigin: 'https://other.example'),
+    )..setAccount(userId: 1, bearerToken: 'other');
+    addTearDown(otherSite.dispose);
+    expect(otherSite.notificationReadCooldown.isLimited(1), isFalse);
+    expect(reopened.canMarkRead, isFalse);
+    await reopened.markRead();
+    await tester.pump(const Duration(seconds: 4));
+    expect(reopened.canMarkRead, isFalse);
+    var notifications = 0;
+    reopened.addListener(() => notifications++);
+    await tester.pump(const Duration(seconds: 1));
+    expect(reopened.canMarkRead, isTrue);
+    expect(notifications, 1);
+    expect(h.adapter.requests.where((r) => r.method == 'POST'), hasLength(1));
+  });
+
+  test('写成功刷新失败只重试查询，不重复提交成功操作', () async {
+    var reads = 0;
+    final h = _Harness(
+      (r) async => r.method == 'POST'
+          ? ResponseBody.fromString('', 204)
+          : ++reads == 2
+          ? _json({}, 503)
+          : _json(_page([1])),
+    );
+    await h.controller.refresh();
+    await h.controller.markRead();
+    expect(h.controller.initialFailed, isTrue);
+    expect(h.controller.readError, isNull);
+    await h.controller.retryMarkRead();
+    await h.controller.refresh();
+    expect(h.adapter.requests.where((r) => r.method == 'POST'), hasLength(1));
+  });
+
+  test('写操作单飞且旧分页不能覆盖成功写入后的列表', () async {
+    final oldPage = Completer<ResponseBody>();
+    final write = Completer<ResponseBody>();
+    var read = false;
+    final h = _Harness((r) async {
+      if (r.method == 'POST') return write.future;
+      if (r.queryParameters['before'] != null) return oldPage.future;
+      return _json(
+        _page(read ? [] : [4], next: read ? null : 3, unread: read ? 0 : 1),
+      );
+    });
+    await h.controller.refresh();
+    final loading = h.controller.loadMore();
+    await _waitUntil(() => h.adapter.requests.length == 2);
+    final writing = h.controller.markRead(upToId: 4);
+    await h.controller.markRead();
+    await h.controller.setFilter(NodeLocNotificationFilter.unread);
+    expect(h.controller.filter, NodeLocNotificationFilter.all);
+    await _waitUntil(() => h.adapter.requests.length == 3);
+    read = true;
+    write.complete(ResponseBody.fromString('', 204));
+    await writing;
+    oldPage.complete(_json(_page([3], unread: 99)));
+    await loading;
+    expect(h.controller.notifications, isEmpty);
+    expect(h.controller.unread, 0);
+    expect(h.adapter.requests.where((r) => r.method == 'POST'), hasLength(1));
+  });
+
+  test('账号切换后旧写结果不能触发新账号刷新，匿名禁写和订阅', () async {
+    final pending = Completer<ResponseBody>();
+    final h = _Harness(
+      (r) async =>
+          r.method == 'POST' ? pending.future : _json(_page([2], unread: 2)),
+    );
+    final writing = h.controller.markRead(id: 1);
+    await _waitUntil(() => h.adapter.requests.length == 1);
+    h.session.setAccount(userId: 2, bearerToken: 'account-b');
+    await _waitUntil(() => !h.controller.isLoading);
+    pending.complete(ResponseBody.fromString('', 204));
+    await writing;
+    expect(h.controller.notifications.single.id, 2);
+    expect(h.adapter.requests, hasLength(2));
+    h.session.setAnonymous();
+    await expectLater(
+      h.service.markRead(),
+      throwsA(isA<NodeLocNotificationLoginRequired>()),
+    );
+    await expectLater(
+      h.service.unreadStream(cancelToken: CancelToken()).toList(),
+      throwsA(isA<NodeLocNotificationLoginRequired>()),
+    );
+    expect(h.adapter.requests, hasLength(2));
+  });
+
+  test('SSE 跨字节分块、多行 JSON、心跳及未知事件，断线半帧丢弃', () async {
+    final bytes = utf8.encode(
+      '\ufeff: 心跳\r\nevent: unread\r\ndata: {\r\ndata: "unread":3}\r\n\r\n'
+      'event: other\ndata: broken\n\nevent: unread\ndata: {"unread":0}\n\n'
+      'event: unread\ndata: {"unread":99}',
+    );
+    final h = _Harness(
+      (_) async => ResponseBody(
+        Stream.fromIterable(bytes.map((byte) => Uint8List.fromList([byte]))),
+        200,
+        headers: {
+          'content-type': ['text/event-stream; charset=utf-8'],
+        },
+      ),
+    );
+    expect(await h.service.unreadStream(cancelToken: CancelToken()).toList(), [
+      3,
+      0,
+    ]);
+    final request = h.adapter.requests.single;
+    expect(request.headers['accept'], 'text/event-stream');
+    expect(request.headers['authorization'], 'Bearer account-a');
+    expect(request.followRedirects, isFalse);
+    expect(request.uri.path, '/api/v1/notifications/stream');
+  });
+
+  test('SSE 非法计数、错误内容类型及重定向不当作正常事件', () async {
+    for (final payload in ['{"unread":-1}', '{"unread":"1"}', '{}', 'broken']) {
+      final h = _Harness(
+        (_) async => ResponseBody.fromString(
+          'event: unread\ndata: $payload\n\n',
+          200,
+          headers: {
+            'content-type': ['text/event-stream'],
+          },
+        ),
+      );
+      await expectLater(
+        h.service.unreadStream(cancelToken: CancelToken()).toList(),
+        throwsFormatException,
+      );
+    }
+    final invalid = _Harness((_) async => _json({}));
+    await expectLater(
+      invalid.service.unreadStream(cancelToken: CancelToken()).toList(),
+      throwsA(isA<NodeLocProtocolException>()),
+    );
+    final redirect = _Harness(
+      (_) async => ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': ['https://elsewhere.test/stream'],
+        },
+      ),
+    );
+    await expectLater(
+      redirect.service.unreadStream(cancelToken: CancelToken()).toList(),
+      throwsA(isA<NodeLocApiException>()),
+    );
+    expect(redirect.adapter.requests, hasLength(1));
+  });
+
+  test('SSE 新总数不被迟到列表覆盖，退出关闭流且禁止重连', () async {
+    final stream = StreamController<Uint8List>();
+    var cancelled = false;
+    stream.onCancel = () => cancelled = true;
+    final oldList = Completer<ResponseBody>();
+    var reads = 0;
+    final h = _Harness((r) async {
+      if (r.uri.path.endsWith('/stream')) {
+        return ResponseBody(
+          stream.stream,
+          200,
+          headers: {
+            'content-type': ['text/event-stream'],
+          },
+        );
+      }
+      return ++reads == 1 ? oldList.future : _json(_page([2], unread: 4));
+    });
+    final loading = h.controller.refresh();
+    h.controller.setRealtime(true);
+    await _waitUntil(() => h.adapter.requests.length == 2);
+    stream.add(
+      Uint8List.fromList(utf8.encode('event: unread\ndata: {"unread":4}\n\n')),
+    );
+    await _waitUntil(() => h.controller.unread == 4);
+    oldList.complete(_json(_page([1], unread: 99)));
+    await loading;
+    expect(h.controller.unread, 4);
+    await _waitUntil(() => reads == 2 && !h.controller.isLoading);
+    h.session.setAnonymous();
+    await _waitUntil(() => cancelled);
+    expect(h.controller.unread, isNull);
+    expect(h.controller.notifications, isEmpty);
+    await stream.close();
+  });
+
+  test('SSE 断线退避一秒后重连，首次快照刷新列表，暂停停止连接', () async {
+    final streams = <StreamController<Uint8List>>[];
+    var reads = 0;
+    final h = _Harness((r) async {
+      if (r.uri.path.endsWith('/stream')) {
+        final stream = StreamController<Uint8List>();
+        streams.add(stream);
+        return ResponseBody(
+          stream.stream,
+          200,
+          headers: {
+            'content-type': ['text/event-stream'],
+          },
+        );
+      }
+      reads++;
+      return _json(_page([reads], unread: 3));
+    });
+    await h.controller.refresh();
+    h.controller.setRealtime(true);
+    await _waitUntil(() => streams.length == 1);
+    streams.first.add(
+      Uint8List.fromList(utf8.encode('event: unread\ndata: {"unread":3}\n\n')),
+    );
+    await _waitUntil(() => reads == 2 && !h.controller.isLoading);
+    await streams.first.close();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(streams, hasLength(1));
+    await _waitUntil(() => streams.length == 2);
+    streams.last.add(
+      Uint8List.fromList(utf8.encode('event: unread\ndata: {"unread":3}\n\n')),
+    );
+    await _waitUntil(() => reads == 3 && !h.controller.isLoading);
+    h.controller.setRealtime(false);
+    await streams.last.close();
+    expect(h.controller.notifications.single.id, 3);
+  });
+
+  test('SSE 401 清空会话内容并停止后续列表及流请求', () async {
+    final h = _Harness(
+      (r) async =>
+          r.uri.path.endsWith('/stream') ? _json({}, 401) : _json(_page([1])),
+    );
+    await h.controller.refresh();
+    h.controller.setRealtime(true);
+    await _waitUntil(() => h.controller.requiresLogin);
+    expect(h.controller.notifications, isEmpty);
+    await h.controller.refresh();
+    expect(h.adapter.requests, hasLength(2));
+  });
+
+  test('SSE 握手未完成时暂停，迟到响应不能更新计数或重连', () async {
+    final pending = Completer<ResponseBody>();
+    final h = _Harness((_) => pending.future);
+    h.controller.setRealtime(true);
+    await _waitUntil(() => h.adapter.requests.length == 1);
+    h.controller.setRealtime(false);
+    pending.complete(
+      ResponseBody.fromString(
+        'event: unread\ndata: {"unread":99}\n\n',
+        200,
+        headers: {
+          'content-type': ['text/event-stream'],
+        },
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(h.controller.unread, isNull);
+    expect(h.adapter.requests, hasLength(1));
+  });
+
+  test('已读 401 清空私有内容，不能重试失效身份的写入', () async {
+    final h = _Harness(
+      (r) async => r.method == 'POST' ? _json({}, 401) : _json(_page([1])),
+    );
+    await h.controller.refresh();
+    await h.controller.markRead(id: 1);
+    expect(h.controller.requiresLogin, isTrue);
+    expect(h.controller.notifications, isEmpty);
+    expect(h.controller.unread, isNull);
+    await h.controller.retryMarkRead();
+    await h.controller.markRead();
+    expect(h.adapter.requests, hasLength(2));
+  });
+
   final fixtures = jsonDecode(
     File('test/fixtures/nodeloc_notifications.json').readAsStringSync(),
   ) as Map<String, dynamic>;

@@ -18,7 +18,7 @@ import '../utils/time_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
 import 'nodeloc_topic_detail_page.dart';
 
-/// 只读通知入口；查看通知不会隐式标记已读。
+/// 通知列表与显式已读操作；查看主题不会隐式标记已读。
 class NodeLocNotificationsPage extends StatefulWidget {
   const NodeLocNotificationsPage({super.key, this.createTransport});
 
@@ -30,7 +30,8 @@ class NodeLocNotificationsPage extends StatefulWidget {
       _NodeLocNotificationsPageState();
 }
 
-class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
+class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage>
+    with WidgetsBindingObserver {
   final _scroll = ScrollController();
   NodeLocSession? _ownedSession;
   late NodeLocApiTransport _transport;
@@ -41,6 +42,7 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_loadMoreIfNeeded);
   }
 
@@ -81,6 +83,15 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
           ? _notifications.refresh()
           : _notifications.setFilter(filter),
     );
+    _notifications.setRealtime(
+      WidgetsBinding.instance.lifecycleState == null ||
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _notifications.setRealtime(state == AppLifecycleState.resumed);
   }
 
   void _closeController() {
@@ -103,6 +114,7 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     _closeController();
     super.dispose();
@@ -144,8 +156,18 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
         title: Text(context.l10n.common_notification),
         actions: [
           IconButton(
+            tooltip: context.l10n.notification_markAllRead,
+            onPressed: !_notifications.canMarkRead
+                ? null
+                : () => _notifications.markRead(),
+            icon: const Icon(Symbols.done_all_rounded),
+          ),
+          IconButton(
             tooltip: context.l10n.common_refresh,
-            onPressed: _notifications.isLoading || _notifications.requiresLogin
+            onPressed:
+                _notifications.isLoading ||
+                    _notifications.requiresLogin ||
+                    _notifications.isMarkingRead
                 ? null
                 : _notifications.refresh,
             icon: const Icon(Symbols.refresh_rounded),
@@ -155,6 +177,29 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_notifications.readError != null ||
+                _notifications.isReadRateLimited)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      _notifications.isReadRateLimited
+                          ? context.l10n.notification_nodeLocReadRateLimited
+                          : context.l10n.notification_nodeLocReadFailed,
+                    ),
+                    if (_notifications.readError != null)
+                      TextButton(
+                        onPressed: _notifications.canMarkRead
+                            ? _notifications.retryMarkRead
+                            : null,
+                        child: Text(context.l10n.common_retry),
+                      ),
+                  ],
+                ),
+              ),
             if (!_notifications.requiresLogin)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -166,6 +211,7 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
                             NodeLocNotificationFilter
                           >(
                             tooltip: context.l10n.notification_nodeLocFilter,
+                            enabled: !_notifications.isMarkingRead,
                             initialValue: _notifications.filter,
                             onSelected: _notifications.setFilter,
                             itemBuilder: (_) => [
@@ -290,9 +336,22 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
           if (item.createdAt case final time?) TimeUtils.formatDetailTime(time),
         ].join('\n'),
       ),
-      trailing: item.read == false
-          ? Text(context.l10n.notification_filterUnread)
-          : null,
+      trailing: Builder(
+        builder: (anchorContext) => Tooltip(
+          message: context.l10n.notification_nodeLocReadActions,
+          child: InkWell(
+            onTap: !_notifications.canMarkRead
+                ? null
+                : () => _showReadActions(anchorContext, item.id),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: item.read == false
+                  ? Text(context.l10n.notification_filterUnread)
+                  : const Icon(Symbols.more_horiz_rounded),
+            ),
+          ),
+        ),
+      ),
       onTap: item.topicId == null
           ? null
           : () => Navigator.of(context).push<void>(
@@ -305,6 +364,45 @@ class _NodeLocNotificationsPageState extends State<NodeLocNotificationsPage> {
               ),
             ),
     );
+  }
+
+  Future<void> _showReadActions(BuildContext anchorContext, int id) async {
+    final controller = _notifications;
+    final session = _transport.session!;
+    final scope = session.scope;
+    final anchor = anchorContext.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final rect = Rect.fromPoints(
+      anchor.localToGlobal(Offset.zero, ancestor: overlay),
+      anchor.localToGlobal(
+        anchor.size.bottomRight(Offset.zero),
+        ancestor: overlay,
+      ),
+    );
+    // 已读后列表项可能立即消失，使用位置快照，不在退场动画中读取原条目。
+    final upTo = await showSwipeDismissibleMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+      animationAnchorRect: rect,
+      items: [
+        PopupMenuItem(
+          value: false,
+          child: Text(context.l10n.notification_nodeLocMarkRead),
+        ),
+        PopupMenuItem(
+          value: true,
+          child: Text(context.l10n.notification_nodeLocReadUpTo),
+        ),
+      ],
+    );
+    if (!mounted ||
+        !identical(controller, _notifications) ||
+        !session.isCurrent(scope) ||
+        upTo == null) {
+      return;
+    }
+    await controller.markRead(id: upTo ? null : id, upToId: upTo ? id : null);
   }
 
   Widget _avatar(String? reference) {

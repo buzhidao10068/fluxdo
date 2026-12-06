@@ -1,6 +1,11 @@
 {
   "@@locale": "zh",
   "notification_nodeLocVote": "投票",
+  "notification_nodeLocReadActions": "通知已读操作",
+  "notification_nodeLocMarkRead": "标为已读",
+  "notification_nodeLocReadUpTo": "将此条及更早的通知标为已读",
+  "notification_nodeLocReadFailed": "标记已读失败，请重试",
+  "notification_nodeLocReadRateLimited": "标记已读过于频繁，请等待后重试",
   "notification_nodeLocFollow": "关注",
   "notification_nodeLocPoints": "积分",
   "notification_nodeLocSystem": "系统",

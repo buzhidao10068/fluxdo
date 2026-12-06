@@ -1,6 +1,11 @@
 {
   "@@locale": "en",
   "notification_nodeLocVote": "Votes",
+  "notification_nodeLocReadActions": "Notification read actions",
+  "notification_nodeLocMarkRead": "Mark as read",
+  "notification_nodeLocReadUpTo": "Mark this and older notifications as read",
+  "notification_nodeLocReadFailed": "Could not mark as read. Please retry.",
+  "notification_nodeLocReadRateLimited": "Too many mark-as-read requests. Please wait before retrying.",
   "notification_nodeLocFollow": "Follows",
   "notification_nodeLocPoints": "Points",
   "notification_nodeLocSystem": "System",

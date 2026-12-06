@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import 'nodeloc_site_config.dart';
+import 'nodeloc_read_cooldown.dart';
 
 /// 每次切换都产生新的范围对象。即使切回同一账号，旧范围也不能再使用。
 @immutable
@@ -31,6 +32,7 @@ final class NodeLocSession extends ChangeNotifier {
   static final _bearerPattern = RegExp(r'^[A-Za-z0-9._~+/-]+=*$');
 
   final NodeLocSiteConfig site;
+  final notificationReadCooldown = NodeLocReadCooldown();
   late NodeLocSessionScope _scope;
   String? _bearerToken;
   bool _disposed = false;
@@ -105,6 +107,7 @@ final class NodeLocSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    notificationReadCooldown.dispose();
     super.dispose();
     _disposed = true;
     _bearerToken = null;

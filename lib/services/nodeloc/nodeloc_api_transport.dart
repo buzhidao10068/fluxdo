@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -146,6 +147,80 @@ class NodeLocApiTransport {
     receiveTimeout: receiveTimeout,
     onSendProgress: onSendProgress,
   );
+
+  /// SSE 仍使用同一受限客户端，不允许重定向或向其他 origin 发送令牌。
+  /// 调用方取消或身份变化时关闭连接；心跳超时由上层安排退避重连。
+  Stream<List<int>> eventStream(
+    String path, {
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+  }) async* {
+    final session = _session;
+    if (session == null) throw ArgumentError('SSE 需要会话');
+    session.requireCurrent(scope);
+    final connection = CancelToken();
+    void changed() {
+      if (!session.isCurrent(scope)) connection.cancel();
+    }
+
+    session.addListener(changed);
+    unawaited(cancelToken.whenCancel.then((_) => connection.cancel()));
+    if (cancelToken.isCancelled) connection.cancel();
+    try {
+      final response = await _dio.get<ResponseBody>(
+        _site.resolveEndpoint(path).toString(),
+        cancelToken: connection,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {Headers.acceptHeader: 'text/event-stream'},
+          extra: {_scopeExtraKey: scope},
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+      session.requireCurrent(scope);
+      final status = response.statusCode!;
+      if (status != 200) {
+        if (status == 401 && scope.userId != null) {
+          onUnauthorized?.call(scope);
+        }
+        throw NodeLocApiException(
+          statusCode: status,
+          error: null,
+          retryAfter: _parseRetryAfter(
+            response.headers[HttpHeaders.retryAfterHeader]?.firstOrNull,
+          ),
+          requestId: response.headers['x-request-id']?.firstOrNull,
+          responseBody: null,
+        );
+      }
+      final contentType = response.headers.value(Headers.contentTypeHeader);
+      if (contentType?.split(';').first.trim().toLowerCase() !=
+          'text/event-stream') {
+        throw const NodeLocProtocolException(
+          statusCode: 200,
+          body: null,
+          cause: FormatException('SSE 响应必须是 text/event-stream'),
+        );
+      }
+      await for (final bytes in response.data!.stream.timeout(
+        const Duration(seconds: 60),
+      )) {
+        session.requireCurrent(scope);
+        if (connection.isCancelled) return;
+        yield bytes;
+      }
+    } on DioException catch (error) {
+      // 主动关闭流是正常结束，不能把取消异常传给已解除的订阅。
+      if (connection.isCancelled || !session.isCurrent(scope)) return;
+      session.requireCurrent(scope);
+      throw NodeLocTransportException(error);
+    } on NodeLocStaleSessionException {
+      return;
+    } finally {
+      session.removeListener(changed);
+      connection.cancel();
+    }
+  }
 
   Future<Object?> _send(
     String method,
