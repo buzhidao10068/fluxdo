@@ -14,6 +14,7 @@ import '../services/storage/secret_store.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/auth/nodeloc_captcha_page.dart';
 import '../widgets/auth/nodeloc_app_login_page.dart';
+import 'nodeloc_me_page.dart';
 
 class NodeLocAuthPage extends StatefulWidget {
   const NodeLocAuthPage({
@@ -250,6 +251,17 @@ class _NodeLocAuthPageState extends State<NodeLocAuthPage> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 16),
+                    if (auth.session.scope.userId == user.id)
+                      OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.of(context).push<void>(
+                                InteractionPageRoute(
+                                  builder: (_) => NodeLocMePage(auth: auth),
+                                ),
+                              ),
+                        child: Text(context.l10n.profile_editProfile),
+                      ),
                     FilledButton(
                       onPressed: busy || !canRetry
                           ? null
