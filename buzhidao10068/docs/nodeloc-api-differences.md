@@ -24,11 +24,25 @@
 | 功能 | FluxDO 调用 | NodeLoc 对应与接入影响 |
 | --- | --- | --- |
 | 登录、当前用户、退出 | [登录](../../lib/services/discourse/_login.dart) `POST /session.json`、`POST /hcaptcha/create.json`；[会话](../../lib/services/discourse/_auth.dart) `GET /session/current.json`、`DELETE /session/{username}`；[User API Key](../../lib/services/user_api_key_service.dart) `/user-api-key/*`、`/session/otp/{token}`。 | **对应**：`POST /auth/login`、`GET /me`、`POST /auth/logout`；客户端读取登录返回的 `token` 并发送 Bearer，`GET /me` 取 `user`，退出返回 `204`。用 `GET /auth/captcha` 获取实际验证配置；同一登录接口处理 `code` 和 `captcha`，区分 `second_factor_required`、`captcha_required`、`invalid_credentials` 和受保护接口的 `unauthorized`。Discourse 的 User API Key/OTP 恢复在 NodeLoc 没有等价流程。 |
-| 系统浏览器登录 | [旧站授权登录](../../lib/services/user_api_key_login_flow.dart)使用 Discourse `/user-api-key/new` 授权。 | **待确认**：`GET /auth/providers` 列出站点已启用方式；`POST /auth/app/exchange` 能按文档用 `code` 和对应的 `code_verifier` 换 `user` / `token`。第三方应用如何发起、可用回调和站方授权条件需核实。开放登录的 OAuth access token 不等于社区会话。 |
+| 网页授权登录 | [旧站授权登录](../../lib/services/user_api_key_login_flow.dart)使用 Discourse `/user-api-key/new` 授权。 | **部分**：内嵌窗口截获 `nodeloc://auth`，以 PKCE 调用 `POST /auth/app/exchange` 换社区 `user` / `token`；窗口联调待验收。当前没有独立系统浏览器回调支持，不注册官方协议。开放登录的 OAuth access token 不等于社区会话，详见下方契约。 |
 | 个人资料、账号与偏好 | [资料](../../lib/services/discourse/_users.dart) `GET /u/{username}.json`、`/card.json`、`/summary.json`；[偏好](../../lib/services/discourse/_preferences.dart) `/u/{username}.json`、`/u/{username}/preferences/*`、`/user-status.json`、`/u/*second_factor*` 等。 | **部分**：`GET /users/{username}` 返回 `user`、`stats`，隐私设置可省略段位字段；`GET/PUT /me`、`GET /me/account`、`GET/PUT /me/settings`、`/me/status`、`/me/sessions`、`/me/two-factor`、`POST /me/reauth` 分别承接相关能力。`PUT /me` 写 `bio`、读 `bio_raw`，省略资料字段可能清空，不能当成旧版局部更新。通知偏好、头像与头衔需按新模型；旧 API Key 管理、置顶个人主题及日历订阅未找到等价路由。 |
 | 用户组、邀请与导出 | [群组](../../lib/services/discourse/_groups.dart) `GET /groups.json`、`/g/{name}.json`、`/g/{name}/members.json` 和加入、退出、组活动；[邀请](../../lib/services/discourse/_users.dart) `GET /u/{username}/invited/pending`、`POST /invites`；[设置](../../lib/services/discourse/_preferences.dart) `/export_csv/export_entity.json`。 | **部分**：`GET /groups`、`GET /groups/{name}`、`GET /groups/{name}/members`、`POST /groups/{name}/join`、`DELETE /groups/{name}/membership`。成员列表用 `page` 和 `more`，组活动、提及、权限及组主题暂无直接映射。`GET/POST /invites`、`GET /invites/me` 与原来的邀请对象和字段不同；导出为 `GET/POST /me/export` 和 `GET /me/export/{id}/download`，下载格式为 ZIP。 |
 
 `GET /mobile/flags`、`GET /mobile/update`、`/mobile/devices`、新手任务和显示头衔选择属于 NodeLoc 能力。注册设备前先确认第三方客户端能否获得适用的推送配置；`/mobile/update` 不应直接接管第三方客户端版本发布。头衔样式应读取 `title_style` / `author_title_style`；站点已有段位展示且来源为 `tier` 时，避免重复展示。
+
+### 应用登录交换
+
+依据：[账号与认证](https://docs.nodeloc.com/api-reference/v1/accounts)、[官方 Android 授权实现](https://github.com/nodeloc/nodeloc-android/tree/bf80170cb177914d4528c0693572b521f4eb0eab)、站点维护者对固定 `nodeloc://` 回调的确认，以及维护者手动验证的应用交换结果。
+
+网站授权入口是 `/login?app=android&redirect_uri=nodeloc://auth&code_challenge=...`。`app=android` 是现有服务端协议参数，桌面窗口也使用它。客户端生成 32 字节安全随机 verifier，发送其 SHA-256 的 Base64URL challenge，并附 `code_challenge_method=S256` 和随机 `state`。提供商选择交给网站登录页，`apple_native` 不代表桌面支持原生 Apple 登录。
+
+网站通过 `/app-login` 返回固定 `nodeloc://auth?code=...`，目前忽略独立回调地址且未回传 `state`。内嵌登录只消费当前窗口的回调；普通导航必须为主框架，Windows 外部协议事件还需确认发起源是本站。回调严格匹配协议与目标，拒绝用户信息、端口、额外路径、片段、重复或空 code、错误或重复 state。缺失 state 只在这个内嵌流程内兼容，不能把该规则用于操作系统任意深链。
+
+单个控制器同时只允许一个认证操作。verifier 仅在内存中保留，取消、窗口失败或 15 分钟超时后失效，收到回调先消耗尝试再兑换。服务端 code 的两分钟有效期独立于客户端等待窗口的时限。兑换失败不自动重试，也不重放旧 code；重新登录必须生成新 verifier。请求发送 `{code, code_verifier, device}`，使用匿名 API transport，不携带网页 Cookie、已有 Bearer 或旧站 CSRF。返回的用户和 token 共用密码登录的安全存储流程，存储成功后才发布登录身份；恢复时仍通过 `/me` 验证。
+
+窗口使用临时 Cookie 环境，不读取、同步或向系统浏览器导出 Cookie；重新打开通常需要再次登录。退出社区 Bearer 会话也不等于退出系统浏览器的网站会话。新窗口与外部协议不交给系统，部分提供商会因此无法完成登录；不能承诺 Google、Apple、Telegram 等全部可用。WebView 默认 URL 调试日志关闭，避免记录授权码。Windows 复用现有 WebView2 environment，不销毁进程级环境。
+
+保留授权协议与窗口启动逻辑的分离，以便服务端支持第三方独立回调后接入系统浏览器。当前不提供会跳入官方 App 的系统浏览器入口，也不注册或抢占 `nodeloc://`。普通网页无法接收此自定义协议回调，因此浏览器控制台只能验证 API 交换，不能替代内嵌窗口联调。若 CSP 在窗口拦截前阻止自定义协议导航，需要站点调整回调支持；客户端不移除 CSP、不读取授权页面里的凭据作为绕过手段。
 
 ## Node 与频道
 

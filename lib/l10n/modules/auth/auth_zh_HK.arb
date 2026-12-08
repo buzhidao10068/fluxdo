@@ -1,4 +1,7 @@
 {
+  "auth_nodeLocWebLogin": "網頁登入",
+  "auth_nodeLocWebLoginNotice": "登入視窗與系統瀏覽器不共用登入狀態，需要重新登入。部分第三方登入方式可能不支援此視窗。",
+  "auth_nodeLocWebLoginFailed": "網頁登入未完成或已過期，請關閉視窗後重新發起登入。",
   "auth_nodeLocAccount": "NodeLoc 帳戶",
   "auth_nodeLocCaptcha": "人機驗證",
   "auth_nodeLocSecondFactor": "兩步驗證碼或復原碼",

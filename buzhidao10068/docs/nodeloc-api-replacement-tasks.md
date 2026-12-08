@@ -265,8 +265,9 @@ NodeLoc 是应用固定的默认社区站点；不提供站点切换，也不保
 ### F-20 · 第三方应用登录交换
 
 - **依赖**：`F-19`。
-- **范围**：仅在核实 NodeLoc 对第三方客户端开放条件后，研究 `GET /auth/providers`、`POST /auth/app/exchange` 的应用登记、授权发起、回调和 PKCE verifier。开放登录 OAuth access token 与社区 Bearer 会话分开处理。
-- **验收**：若站点/应用资格或回调契约未确认，保持旧网页授权登录入口隐藏并记录阻塞条件；确认后用测试应用验证 state、PKCE、一次性 code、防重放和安全存储，不复用 Linux.do 授权地址。
+- **范围**：采用站点现有应用授权入口，在内嵌窗口截获固定的 `nodeloc://auth?code=...`，以 PKCE verifier 调用 `POST /auth/app/exchange` 取得社区 Bearer。第三方登录方式由站点登录页展示，不硬编码 `GET /auth/providers` 的提供商列表。开放登录 OAuth access token 与社区 Bearer 会话分开处理。
+- **回调约束**：站点维护者确认当前只支持 `nodeloc://`；当前回调不带 `state`。按已选定的内嵌窗口方案，校验回调目标、单个待完成尝试、PKCE、有效期和一次性消费；若返回 `state` 则必须匹配，不能把缺失 `state` 记为已验证。系统浏览器方案保留为后续接入方向，独立回调契约确认前保持入口隐藏，不抢占官方 App 的系统协议，也不复用 Linux.do 授权地址。
+- **验收**：代码接入与自动化回归已覆盖；站点手动验证已确认正确 verifier 兑换成功、仅 Bearer 查询同一用户、重复 code 和错误 verifier 被拒绝、注销返回 204。内嵌窗口的真实重定向、CSP、提供商兼容性及安全存储重启恢复仍须 Windows 手动联调，完成前不视为端到端验收通过；Android、iOS、macOS、Linux 运行验证推延。契约与限制见 [应用登录交换](nodeloc-api-differences.md#应用登录交换)。
 
 ### F-21 · 当前用户资料读取和编辑
 

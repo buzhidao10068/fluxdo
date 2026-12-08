@@ -6,6 +6,7 @@ import '../../models/nodeloc_auth.dart';
 import '../storage/secret_store.dart';
 import 'nodeloc_api_exception.dart';
 import 'nodeloc_api_transport.dart';
+import 'nodeloc_app_login.dart';
 import 'nodeloc_auth_service.dart';
 import 'nodeloc_session.dart';
 
@@ -186,18 +187,61 @@ final class NodeLocAuthController extends ChangeNotifier {
     required String password,
     String? code,
     String? captcha,
+  }) => _operate(
+    () => _authenticate(
+      language,
+      (service) => service.login(
+        login: login,
+        password: password,
+        code: code,
+        captcha: captcha,
+      ),
+    ),
+  );
+
+  /// 打开窗口的实现与授权协议分离；未来系统浏览器需独立的回调契约。
+  /// 整个窗口生命周期串行，关闭窗口返回 null，不兑换也不改变当前身份。
+  Future<void> loginWithEmbeddedBrowser({
+    required String language,
+    required Future<Uri?> Function(NodeLocAppLoginAttempt) openWindow,
   }) => _operate(() async {
+    _checkCanLogin();
+    final attempt = NodeLocAppLoginAttempt(session.site);
+    try {
+      final callback = await openWindow(attempt);
+      if (_disposed || callback == null) return;
+      final grant = attempt.consumeEmbeddedCallback(callback);
+      await _authenticate(
+        language,
+        (service) => service.exchange(
+          code: grant.code,
+          verifier: grant.verifier,
+          device: 'FluxLoc ${defaultTargetPlatform.name}',
+        ),
+      );
+    } finally {
+      attempt.cancel();
+    }
+  });
+
+  void _checkCanLogin() {
     if (session.scope.userId != null || recoveryPending) {
       throw StateError('已有会话，需要先恢复或退出');
     }
     _checkRetry();
+  }
+
+  Future<void> _authenticate(
+    String language,
+    Future<NodeLocLoginResult> Function(NodeLocAuthService) authenticate,
+  ) async {
+    _checkCanLogin();
     await _cleanup();
+    if (_disposed) return;
     final candidate = NodeLocSession(session.site);
     final transport = createTransport(candidate, language);
     try {
-      final result = await NodeLocAuthService(
-        transport,
-      ).login(login: login, password: password, code: code, captcha: captcha);
+      final result = await authenticate(NodeLocAuthService(transport));
       candidate.setAccount(userId: result.user.id, bearerToken: result.token);
       if (_disposed) return;
       // 单个安全存储记录保证身份和令牌不会分开更新，密码与验证码不落盘。
@@ -213,7 +257,7 @@ final class NodeLocAuthController extends ChangeNotifier {
       transport.close(force: true);
       candidate.dispose();
     }
-  });
+  }
 
   Future<void> logout(String language) => _operate(() async {
     _checkRetry();

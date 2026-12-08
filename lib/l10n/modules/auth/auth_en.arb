@@ -1,4 +1,7 @@
 {
+  "auth_nodeLocWebLogin": "Sign in on the website",
+  "auth_nodeLocWebLoginNotice": "This window does not share your system browser session. Sign in again to continue. Some providers may not support this window.",
+  "auth_nodeLocWebLoginFailed": "Web sign-in failed or expired. Close the window and start sign-in again.",
   "auth_nodeLocAccount": "NodeLoc account",
   "auth_nodeLocCaptcha": "Human verification",
   "auth_nodeLocSecondFactor": "Two-factor or recovery code",

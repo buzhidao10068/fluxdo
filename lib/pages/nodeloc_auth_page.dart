@@ -9,14 +9,22 @@ import '../models/nodeloc_auth.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_auth_controller.dart';
 import '../services/nodeloc/nodeloc_auth_service.dart';
+import '../services/nodeloc/nodeloc_app_login.dart';
 import '../services/storage/secret_store.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/auth/nodeloc_captcha_page.dart';
+import '../widgets/auth/nodeloc_app_login_page.dart';
 
 class NodeLocAuthPage extends StatefulWidget {
-  const NodeLocAuthPage({super.key, required this.auth, this.solveCaptcha});
+  const NodeLocAuthPage({
+    super.key,
+    required this.auth,
+    this.solveCaptcha,
+    this.openLoginWindow,
+  });
   final NodeLocAuthController auth;
   final Future<String?> Function(NodeLocCaptchaConfig)? solveCaptcha;
+  final Future<Uri?> Function(NodeLocAppLoginAttempt)? openLoginWindow;
 
   @override
   State<NodeLocAuthPage> createState() => _NodeLocAuthPageState();
@@ -122,6 +130,34 @@ class _NodeLocAuthPageState extends State<NodeLocAuthPage> {
     });
   }
 
+  Future<void> _webLogin() async {
+    if (_submitting || widget.auth.busy) return;
+    setState(() => _error = null);
+    await widget.auth.loginWithEmbeddedBrowser(
+      language: _language,
+      openWindow: (attempt) async {
+        final result =
+            await (widget.openLoginWindow?.call(attempt) ??
+                Navigator.of(context).push<Uri>(
+                  InteractionPageRoute(
+                    builder: (_) => NodeLocAppLoginPage(attempt: attempt),
+                  ),
+                ));
+        return mounted ? result : null;
+      },
+    );
+    if (!mounted) return;
+    if (widget.auth.user != null) {
+      _password.clear();
+      _code.clear();
+      _needsCode = false;
+      _forceCaptcha = false;
+      _failures = 0;
+    }
+    setState(() => _error = widget.auth.error);
+    _scheduleRetry();
+  }
+
   Future<void> _discardRecovery() async {
     final auth = widget.auth;
     final scope = auth.session.scope;
@@ -150,12 +186,16 @@ class _NodeLocAuthPageState extends State<NodeLocAuthPage> {
   String _message(Object error) {
     final l10n = context.l10n;
     if (error is SecretStoreException) return l10n.auth_nodeLocStorageError;
+    if (error is NodeLocAppLoginException) {
+      return l10n.auth_nodeLocWebLoginFailed;
+    }
     if (error is NodeLocApiException) {
       if (error.statusCode == 429) return l10n.auth_nodeLocRateLimited;
       return switch (error.code) {
         'second_factor_required' => l10n.login_secondFactorRequired,
         'second_factor_invalid' => l10n.login_secondFactorFailed,
         'invalid_credentials' => l10n.login_invalidCredentials,
+        'invalid_code' => l10n.auth_nodeLocWebLoginFailed,
         'unauthorized' => l10n.auth_loginExpiredRelogin,
         'captcha_required' ||
         'captcha_invalid' => l10n.auth_nodeLocCaptchaRetry,
@@ -288,6 +328,12 @@ class _NodeLocAuthPageState extends State<NodeLocAuthPage> {
                       ),
                     ),
                     Text(context.l10n.auth_nodeLocSessionLifetime),
+                    const SizedBox(height: 16),
+                    OutlinedButton(
+                      onPressed: busy || !canRetry ? null : _webLogin,
+                      child: Text(context.l10n.auth_nodeLocWebLogin),
+                    ),
+                    Text(context.l10n.auth_nodeLocWebLoginNotice),
                   ],
                   if (busy) const Center(child: LoadingSpinner.standard()),
                   if (error != null)

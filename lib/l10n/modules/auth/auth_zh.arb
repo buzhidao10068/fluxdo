@@ -1,4 +1,7 @@
 {
+  "auth_nodeLocWebLogin": "网页登录",
+  "auth_nodeLocWebLoginNotice": "登录窗口与系统浏览器不共享登录状态，需要重新登录。部分第三方登录方式可能不支持此窗口。",
+  "auth_nodeLocWebLoginFailed": "网页登录未完成或已过期，请关闭窗口后重新发起登录。",
   "auth_nodeLocAccount": "NodeLoc 账号",
   "auth_nodeLocCaptcha": "人机验证",
   "auth_nodeLocSecondFactor": "二步验证码或恢复码",

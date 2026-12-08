@@ -9,6 +9,7 @@ import 'package:fluxdo/services/nodeloc/nodeloc_api_exception.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_auth_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_auth_service.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_app_login.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
 import 'package:fluxdo/services/storage/secret_store.dart';
@@ -109,6 +110,91 @@ void main() {
     auth.credentialKey,
     jsonEncode({'id': 42, 'token': 'test-token'}),
   );
+
+  test('窗口兑换使用绑定 verifier，不带 Cookie 或 Bearer，安全保存后发布身份', () async {
+    late Uri authorization;
+    await auth.loginWithEmbeddedBrowser(
+      language: 'zh',
+      openWindow: (attempt) async {
+        authorization = attempt.authorizationUri;
+        return Uri.parse('nodeloc://auth?code=test-code');
+      },
+    );
+    expect(auth.error, isNull);
+    final request = adapter.requests.single;
+    expect(request.uri.path, '/api/v1/auth/app/exchange');
+    final body = jsonDecode(request.data as String) as Map;
+    expect(body['code'], 'test-code');
+    expect(body['device'], startsWith('FluxLoc '));
+    expect(
+      NodeLocAppLoginAttempt.challengeFor(body['code_verifier'] as String),
+      authorization.queryParameters['code_challenge'],
+    );
+    expect(
+      request.headers.keys.map((key) => key.toLowerCase()),
+      isNot(anyElement(isIn(['cookie', 'authorization', 'sec-fetch-mode']))),
+    );
+    expect(jsonDecode((await store.read(auth.credentialKey))!), {
+      'id': 42,
+      'token': 'test-token',
+    });
+    expect(session.scope.userId, 42);
+  });
+
+  test('窗口打开期间拒绝并发登录，取消后不请求且释放 verifier', () async {
+    final window = Completer<Uri?>();
+    late NodeLocAppLoginAttempt pending;
+    final operation = auth.loginWithEmbeddedBrowser(
+      language: 'zh',
+      openWindow: (attempt) {
+        pending = attempt;
+        return window.future;
+      },
+    );
+    await login();
+    expect(auth.busy, isTrue);
+    expect(adapter.requests, isEmpty);
+    window.complete(null);
+    await operation;
+    expect(auth.busy, isFalse);
+    expect(auth.error, isNull);
+    expect(adapter.requests, isEmpty);
+    expect(
+      () => pending.consumeEmbeddedCallback(Uri.parse('nodeloc://auth?code=x')),
+      throwsA(isA<NodeLocAppLoginException>()),
+    );
+  });
+
+  test('兑换后安全存储失败不发布身份、不重放兑换', () async {
+    store.failWrite = true;
+    await auth.loginWithEmbeddedBrowser(
+      language: 'zh',
+      openWindow: (_) async => Uri.parse('nodeloc://auth?code=x'),
+    );
+    expect(auth.error, isA<SecretStoreException>());
+    expect(session.scope.userId, isNull);
+    expect(await store.read(auth.credentialKey), isNull);
+    expect(adapter.requests, hasLength(1));
+  });
+
+  test('回调校验失败不请求，服务端 invalid_code 不自动重试', () async {
+    await auth.loginWithEmbeddedBrowser(
+      language: 'zh',
+      openWindow: (_) async => Uri.parse('nodeloc://auth?code=x&state=wrong'),
+    );
+    expect(auth.error, isA<NodeLocAppLoginException>());
+    expect(adapter.requests, isEmpty);
+    adapter.respond = (_) => authReply({
+      'error': {'code': 'invalid_code'},
+    }, 400);
+    await auth.loginWithEmbeddedBrowser(
+      language: 'zh',
+      openWindow: (_) async => Uri.parse('nodeloc://auth?code=x'),
+    );
+    expect(auth.error, isA<NodeLocApiException>());
+    expect(session.scope.userId, isNull);
+    expect(adapter.requests, hasLength(1));
+  });
 
   test('真实验证码配置要求每次登录验证，禁用配置不要求验证', () {
     expect(

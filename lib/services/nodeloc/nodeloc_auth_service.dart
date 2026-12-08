@@ -31,6 +31,22 @@ final class NodeLocAuthService {
         if (captcha != null && captcha.isNotEmpty) 'captcha': captcha,
       },
     );
+    return _loginResult(data);
+  }
+
+  Future<NodeLocLoginResult> exchange({
+    required String code,
+    required String verifier,
+    required String device,
+  }) async => _loginResult(
+    await transport.requestJson(
+      'POST',
+      '/auth/app/exchange',
+      body: {'code': code, 'code_verifier': verifier, 'device': device},
+    ),
+  );
+
+  NodeLocLoginResult _loginResult(Object? data) {
     if (data is! Map ||
         data['token'] is! String ||
         (data['token'] as String).isEmpty) {
