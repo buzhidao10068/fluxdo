@@ -23,6 +23,7 @@ import '../services/nodeloc/nodeloc_topics_service.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/topic/topic_card.dart';
 import 'nodeloc_directory_page.dart';
+import 'nodeloc_groups_page.dart';
 import 'nodeloc_topic_detail_page.dart';
 import 'nodeloc_tags_page.dart';
 import 'nodeloc_search_page.dart';
@@ -235,6 +236,17 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
                             deleteButtonTooltipMessage:
                                 context.l10n.nodeLoc_clearTagFilter,
                           ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.l10n.group_allGroups,
+                  icon: const Icon(Symbols.group_rounded),
+                  onPressed: () => Navigator.of(context).push<void>(
+                    InteractionPageRoute(
+                      builder: (_) => NodeLocGroupsPage(
+                        createTransport: widget.createTransport,
+                      ),
+                    ),
                   ),
                 ),
                 if (NodeLocAuthScope.maybeOf(context) case final auth?)
