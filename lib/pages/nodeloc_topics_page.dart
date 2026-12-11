@@ -29,6 +29,7 @@ import 'nodeloc_tags_page.dart';
 import 'nodeloc_search_page.dart';
 import 'nodeloc_notifications_page.dart';
 import 'nodeloc_auth_page.dart';
+import 'nodeloc_create_topic_page.dart';
 import '../widgets/auth/nodeloc_auth_scope.dart';
 
 const _sortPreferenceKey = 'nodeloc_topics_sort';
@@ -202,6 +203,43 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
     await _topics.setFilters(node: _node, tag: _tag);
   }
 
+  Future<void> _createTopic() async {
+    final node = _node;
+    if (node == null) return;
+    final result = await Navigator.of(context).push(
+      InteractionPageRoute(
+        builder: (_) => NodeLocCreateTopicPage(
+          node: node,
+          nodeName: _nodeName,
+          createTransport: widget.createTransport,
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    await _topics.refresh();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.held
+              ? context.l10n.nodeLoc_createTopicHeld
+              : context.l10n.nodeLoc_createTopicSuccess,
+        ),
+      ),
+    );
+    final topicId = result.topicId;
+    if (topicId != null && !result.held) {
+      await Navigator.of(context).push<void>(
+        InteractionPageRoute(
+          builder: (_) => NodeLocTopicDetailPage(
+            topicId: topicId,
+            createTransport: widget.createTransport,
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -275,6 +313,13 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
           ),
         ),
         actions: [
+          if (_node != null &&
+              NodeLocAuthScope.maybeOf(context)?.session.scope.userId != null)
+            IconButton(
+              tooltip: context.l10n.nodeLoc_createTopic,
+              icon: const Icon(Symbols.edit_square_rounded),
+              onPressed: _createTopic,
+            ),
           IconButton(
             tooltip: context.l10n.common_search,
             icon: const Icon(Symbols.search_rounded),
