@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'nodeloc_api_exception.dart';
 import 'nodeloc_session.dart';
 import 'nodeloc_site_config.dart';
+import '../download_service.dart';
 
 /// 仅负责 NodeLoc API v1 的 HTTP 与 JSON 协议，不包含站点状态或分页策略。
 ///
@@ -216,6 +217,144 @@ class NodeLocApiTransport {
       throw NodeLocTransportException(error);
     } on NodeLocStaleSessionException {
       return;
+    } finally {
+      session.removeListener(changed);
+      connection.cancel();
+    }
+  }
+
+  /// 通过已登录的 NodeLoc 会话流式保存账号 ZIP，不把响应载入内存或交给
+  /// Discourse 下载客户端。只允许任务自身的固定下载路由，且不跟随重定向。
+  Future<String> downloadAccountExport({
+    required int exportId,
+    required String downloadUrl,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+    required void Function(int received, int total) onProgress,
+  }) async {
+    final session = _session;
+    if (session == null) throw ArgumentError('账号导出下载需要账号会话');
+    session.requireCurrent(scope);
+    if (exportId <= 0 || scope.userId == null) {
+      throw ArgumentError('账号导出标识无效');
+    }
+    final expectedPath = '/api/v1/me/export/$exportId/download';
+    final uri = Uri.tryParse(downloadUrl);
+    final resolvedUri = uri == null ? null : _site.apiOrigin.resolveUri(uri);
+    if (uri == null ||
+        uri.hasScheme ||
+        uri.hasAuthority ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.path != expectedPath ||
+        resolvedUri == null ||
+        !_site.isApiUri(resolvedUri)) {
+      throw ArgumentError('账号导出下载地址不符合接口契约');
+    }
+
+    final connection = CancelToken();
+    void changed() {
+      if (!session.isCurrent(scope)) connection.cancel();
+    }
+
+    session.addListener(changed);
+    unawaited(cancelToken.whenCancel.then((_) => connection.cancel()));
+    if (cancelToken.isCancelled) connection.cancel();
+    DownloadReservation? reservation;
+    try {
+      final response = await _dio.get<ResponseBody>(
+        resolvedUri.toString(),
+        cancelToken: connection,
+        onReceiveProgress: (received, total) {
+          if (session.isCurrent(scope)) onProgress(received, total);
+        },
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {Headers.acceptHeader: 'application/zip'},
+          extra: {_scopeExtraKey: scope},
+          followRedirects: false,
+          receiveTimeout: const Duration(minutes: 30),
+        ),
+      );
+      session.requireCurrent(scope);
+      final status = response.statusCode ?? 0;
+      if (status != 200) {
+        if (status == 401) onUnauthorized?.call(scope);
+        throw NodeLocApiException(
+          statusCode: status,
+          error: null,
+          retryAfter: _parseRetryAfter(
+            response.headers[HttpHeaders.retryAfterHeader]?.firstOrNull,
+          ),
+          requestId: response.headers['x-request-id']?.firstOrNull,
+          responseBody: null,
+        );
+      }
+      if (response.headers
+              .value(Headers.contentTypeHeader)
+              ?.split(';')
+              .first
+              .trim()
+              .toLowerCase() !=
+          'application/zip') {
+        throw const NodeLocProtocolException(
+          statusCode: 200,
+          body: null,
+          cause: FormatException('账号导出必须返回 application/zip'),
+        );
+      }
+      final disposition = response.headers.value('content-disposition');
+      final name = DownloadService.sanitizeFileName(
+        disposition == null
+            ? null
+            : DownloadService.parseContentDisposition(disposition),
+      );
+      if (name == null || !name.toLowerCase().endsWith('.zip')) {
+        throw const NodeLocProtocolException(
+          statusCode: 200,
+          body: null,
+          cause: FormatException('账号导出文件名无效'),
+        );
+      }
+      final directory = await DownloadService.resolveDownloadDirectory();
+      session.requireCurrent(scope);
+      reservation = DownloadService.reserveAvailableDownload(
+        directory: directory,
+        fileName: name,
+      );
+      final file = File(reservation.temporaryPath);
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in response.data!.stream) {
+          session.requireCurrent(scope);
+          if (connection.isCancelled) {
+            throw DioException(
+              requestOptions: response.requestOptions,
+              type: DioExceptionType.cancel,
+            );
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      session.requireCurrent(scope);
+      await reservation.commit();
+      return reservation.savePath;
+    } on DioException catch (error) {
+      await reservation?.release();
+      if (!session.isCurrent(scope)) throw const NodeLocStaleSessionException();
+      if (error.error is NodeLocStaleSessionException) {
+        throw error.error! as NodeLocStaleSessionException;
+      }
+      if (CancelToken.isCancel(error) && !cancelToken.isCancelled) {
+        throw const NodeLocStaleSessionException();
+      }
+      throw NodeLocTransportException(error);
+    } catch (_) {
+      await reservation?.release();
+      rethrow;
     } finally {
       session.removeListener(changed);
       connection.cancel();
