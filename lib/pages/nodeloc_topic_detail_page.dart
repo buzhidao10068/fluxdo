@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:positioned_sliver_list/positioned_sliver_list.dart';
 
 import '../l10n/s.dart';
+import '../models/nodeloc_reply.dart';
 import '../models/nodeloc_topic_detail.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
@@ -20,6 +21,7 @@ import '../utils/dialog_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
+import 'nodeloc_reply_page.dart';
 import 'nodeloc_user_profile_page.dart';
 
 /// 以主题 ID 加载 NodeLoc 主题、首批帖子和当前会话权限。
@@ -100,6 +102,33 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     _ownedSession = null;
   }
 
+  Future<void> _reply({int? postNumber}) async {
+    final controller = _controller!;
+    final detail = controller.detail;
+    final transport = _transport;
+    if (detail == null || transport == null) return;
+    var identity = controller.identity;
+    final result = await Navigator.of(context).push<NodeLocReplyResult>(
+      InteractionPageRoute(
+        builder: (_) => NodeLocReplyPage(
+          readDetail: () {
+            identity = controller.identity;
+            return controller.detail;
+          },
+          replyToPostNumber: postNumber,
+          transport: transport,
+          onRejected: (error) => controller.handleActionRejection(
+            error,
+            requestIdentity: identity,
+          ),
+        ),
+      ),
+    );
+    if (result != null) {
+      controller.applyReply(result, requestIdentity: identity);
+    }
+  }
+
   @override
   void dispose() {
     _closeController();
@@ -120,6 +149,14 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
         appBar: AppBar(
           title: Text(detail?.topic.title ?? context.l10n.nodeLoc_topicDetail),
           actions: [
+            if (detail != null &&
+                controller.permissions.canReply &&
+                !detail.topic.closed)
+              IconButton(
+                onPressed: () => _reply(),
+                tooltip: context.l10n.nodeLoc_replyTopic,
+                icon: const Icon(Symbols.reply_rounded),
+              ),
             IconButton(
               onPressed: detail == null
                   ? null
@@ -173,6 +210,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     site: _transport!.site,
                     initialPostNumber: widget.initialPostNumber,
                     createTransport: widget.createTransport,
+                    onReply: _reply,
                   ),
           ),
         ),
@@ -216,6 +254,7 @@ class _TopicDetailContent extends StatefulWidget {
     required this.site,
     this.initialPostNumber,
     this.createTransport,
+    required this.onReply,
   });
 
   final NodeLocTopicDetail detail;
@@ -225,6 +264,7 @@ class _TopicDetailContent extends StatefulWidget {
   final NodeLocSiteConfig site;
   final int? initialPostNumber;
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
+  final Future<void> Function({int? postNumber}) onReply;
 
   @override
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
@@ -237,6 +277,9 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
   NodeLocPostLocation? _location;
   int? _target;
   bool _mergedLocation = false;
+
+  Future<void> _reply({int? postNumber}) =>
+      widget.onReply(postNumber: postNumber);
 
   @override
   void initState() {
@@ -425,6 +468,19 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
                                 ),
                               NodeLocUserTitle(title: post.displayTitle),
                             ],
+                          ),
+                        ),
+                      if (controller.permissions.canReply &&
+                          !detail.topic.closed)
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                _reply(postNumber: post.postNumber),
+                            icon: const Icon(Symbols.reply_rounded),
+                            label: Text(
+                              context.l10n.nodeLoc_replyPost(post.postNumber),
+                            ),
                           ),
                         ),
                       NodeLocPostContent(

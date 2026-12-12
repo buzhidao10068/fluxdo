@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/nodeloc_topic_detail.dart';
+import '../../models/nodeloc_reply.dart';
 import 'nodeloc_api_exception.dart';
 import 'nodeloc_topic_detail_service.dart';
 
@@ -54,6 +55,18 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       return;
     }
     await _refresh(actionError: error);
+  }
+
+  /// 仅将当前详情会话的成功回复并入已加载帖子，保留原分页游标。
+  bool applyReply(
+    NodeLocReplyResult result, {
+    required Object requestIdentity,
+  }) {
+    if (!identical(requestIdentity, _identity) || _detail == null) return false;
+    final post = result.post;
+    if (!result.held && post != null) _detail = _detail!.appendReply(post);
+    notifyListeners();
+    return true;
   }
 
   Future<void> _refresh({NodeLocApiException? actionError}) async {
@@ -142,7 +155,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       if (page.nextAfter != null && page.nextAfter! <= after) {
         throw const FormatException('NodeLoc 楼层分页游标未前进');
       }
-      _detail = previous.append(page);
+      _detail = _detail!.append(page);
     } on Exception catch (error) {
       if (!isCurrent()) return;
       if (error is NodeLocApiException &&

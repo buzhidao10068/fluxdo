@@ -22,9 +22,26 @@ final class NodeLocTopicDetail {
     }
     return NodeLocTopicDetail(
       topic: page.topic,
-      posts: List.unmodifiable(postsById.values),
+      posts: List.unmodifiable(
+        postsById.values.toList()
+          ..sort((left, right) => left.postNumber.compareTo(right.postNumber)),
+      ),
       permissions: page.permissions,
       nextAfter: page.nextAfter,
+    );
+  }
+
+  NodeLocTopicDetail appendReply(NodeLocTopicPost post) {
+    final postsById = {for (final item in posts) item.id: item}
+      ..[post.id] = post;
+    return NodeLocTopicDetail(
+      topic: topic,
+      posts: List.unmodifiable(
+        postsById.values.toList()
+          ..sort((left, right) => left.postNumber.compareTo(right.postNumber)),
+      ),
+      permissions: permissions,
+      nextAfter: nextAfter,
     );
   }
 
@@ -60,6 +77,7 @@ final class NodeLocTopicPost {
     required this.id,
     required this.postNumber,
     required this.html,
+    this.replyToPostNumber,
     this.author,
     this.authorTitle,
     this.authorTitleStyle,
@@ -69,6 +87,7 @@ final class NodeLocTopicPost {
   final int id;
   final int postNumber;
   final String html;
+  final int? replyToPostNumber;
   final String? author;
   final String? authorTitle;
   final NodeLocTitleStyle? authorTitleStyle;
@@ -95,6 +114,11 @@ final class NodeLocTopicPost {
       id: json['id'] as int,
       postNumber: json['post_number'] as int,
       html: json['html'] as String,
+      replyToPostNumber:
+          json['reply_to_post_number'] is int &&
+              (json['reply_to_post_number'] as int) > 0
+          ? json['reply_to_post_number'] as int
+          : null,
       author: json['author'] as String?,
       authorTitle: json['author_title'] as String?,
       authorTitleStyle: NodeLocTitleStyle.fromJson(json['author_title_style']),
