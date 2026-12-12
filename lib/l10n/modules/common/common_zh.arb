@@ -91,6 +91,7 @@
   "common_pleaseLogin": "请先登录",
   "common_pleaseWait": "请稍候...",
   "common_preview": "预览",
+  "common_previewFailed": "预览失败，请重试",
   "common_publish": "发布",
   "common_quote": "引用",
   "common_quoteCopied": "已复制引用",

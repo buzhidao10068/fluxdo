@@ -16,6 +16,7 @@ import 'package:fluxdo/services/nodeloc/nodeloc_api_exception.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
+import 'package:fluxdo/widgets/nodeloc/nodeloc_post_content.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -195,6 +196,138 @@ void main() {
     expect(jsonDecode(adapter.requests.last.data as String), {'raw': expected});
     expect(result?.post?.id, 12);
   });
+
+  testWidgets('预览只请求 preview，返回编辑器后保留正文', (tester) async {
+    await open(tester, (options) async {
+      if (options.uri.path == '/api/v1/preview') {
+        return ResponseBody.fromString(
+          jsonEncode({'html': '<p>回复正文 <a href="/topics/42">链接</a></p>'}),
+          200,
+        );
+      }
+      return _success();
+    });
+    await tester.tap(find.text('预览'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NodeLocPostContent), findsOneWidget);
+    expect(
+      tester.widget<NodeLocPostContent>(find.byType(NodeLocPostContent)).html,
+      '<p>回复正文 <a href="/topics/42">链接</a></p>',
+    );
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.uri.path, '/api/v1/preview');
+    expect(jsonDecode(adapter.requests.single.data as String), {'raw': '回复正文'});
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '回复正文',
+    );
+    expect(result, isNull);
+    expect(adapter.requests, hasLength(1));
+  });
+
+  testWidgets('预览失败可返回，编辑正文保持不变', (tester) async {
+    await open(tester, (options) async {
+      if (options.uri.path == '/api/v1/preview') {
+        return ResponseBody.fromString(
+          '{"error":{"message":"preview unavailable"}}',
+          503,
+        );
+      }
+      return _success();
+    });
+    await tester.tap(find.text('预览'));
+    await tester.pumpAndSettle();
+    expect(find.text('预览失败，请重试'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '回复正文',
+    );
+    expect(result, isNull);
+    expect(adapter.requests, hasLength(1));
+  });
+
+  testWidgets('预览失败后手动重试成功，两次请求均不发布正文', (tester) async {
+    await open(tester, (_) async {
+      if (adapter.requests.length == 1) {
+        return ResponseBody.fromString('{}', 503);
+      }
+      return ResponseBody.fromString(
+        jsonEncode({'html': '<p>重试后的预览</p>'}),
+        200,
+      );
+    });
+    await tester.tap(find.text('预览'));
+    await tester.pumpAndSettle();
+    expect(find.text('预览失败，请重试'), findsOneWidget);
+    expect(adapter.requests, hasLength(1));
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('预览失败，请重试'), findsNothing);
+    expect(find.byType(NodeLocPostContent), findsOneWidget);
+    expect(
+      tester.widget<NodeLocPostContent>(find.byType(NodeLocPostContent)).html,
+      '<p>重试后的预览</p>',
+    );
+    expect(adapter.requests, hasLength(2));
+    for (final request in adapter.requests) {
+      expect(request.method, 'POST');
+      expect(request.uri.path, '/api/v1/preview');
+      expect(jsonDecode(request.data as String), {'raw': '回复正文'});
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '回复正文',
+    );
+    expect(result, isNull);
+  });
+
+  for (final loaded in [false, true]) {
+    testWidgets('预览${loaded ? '显示后' : '请求中'}切换账号，清除旧内容且不自动重取', (
+      tester,
+    ) async {
+      final pending = Completer<ResponseBody>();
+      final started = Completer<void>();
+      await open(tester, (_) {
+        started.complete();
+        return pending.future;
+      });
+      await tester.tap(find.text('预览'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await started.future;
+
+      void completePreview() => pending.complete(
+        ResponseBody.fromString(
+          jsonEncode({'html': '<p>旧账号的预览</p>'}),
+          200,
+        ),
+      );
+      if (loaded) {
+        completePreview();
+        await tester.pumpAndSettle();
+        expect(find.byType(NodeLocPostContent), findsOneWidget);
+      }
+      session.setAccount(userId: 10, bearerToken: 'token');
+      if (!loaded) completePreview();
+      await tester.pumpAndSettle();
+      expect(find.byType(NodeLocPostContent), findsNothing);
+      expect(find.text('预览失败，请重试'), findsOneWidget);
+      expect(adapter.requests, hasLength(1));
+
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(adapter.requests, hasLength(1));
+      expect(find.byType(NodeLocPostContent), findsNothing);
+      expect(result, isNull);
+    });
+  }
 
   testWidgets('字段拒绝保留正文，仅手动重试发出下一次请求', (tester) async {
     await open(tester, (_) async {

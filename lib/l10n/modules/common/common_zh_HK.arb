@@ -91,6 +91,7 @@
   "common_pleaseLogin": "請先登錄",
   "common_pleaseWait": "請稍候...",
   "common_preview": "預覽",
+  "common_previewFailed": "預覽失敗，請重試",
   "common_publish": "發佈",
   "common_quote": "引用",
   "common_quoteCopied": "已複製引用",

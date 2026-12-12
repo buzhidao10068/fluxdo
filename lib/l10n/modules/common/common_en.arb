@@ -77,6 +77,7 @@
   "common_pleaseLogin": "Please log in first",
   "common_pleaseWait": "Please wait...",
   "common_preview": "Preview",
+  "common_previewFailed": "Preview failed. Please try again.",
   "common_publish": "Publish",
   "common_quote": "Quote",
   "common_quoteCopied": "Quote copied",

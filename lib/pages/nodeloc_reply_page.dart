@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:app_icons/app_icons.dart';
+import 'package:common_ui/common_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/s.dart';
+import 'nodeloc_preview_page.dart';
 import '../models/nodeloc_topic_detail.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
@@ -35,6 +37,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
   NodeLocSessionScope? _scope;
   bool _submitting = false;
   bool _uploading = false;
+  bool _previewing = false;
   Timer? _retryTimer;
   String? _error;
 
@@ -173,6 +176,26 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
     }
   }
 
+  Future<void> _preview() async {
+    if (_previewing || _submitting || _uploading || _retryTimer != null) return;
+    final session = widget.transport.session;
+    final scope = _scope;
+    if (session == null || scope == null || scope.userId == null) return;
+    setState(() => _previewing = true);
+    try {
+      await Navigator.of(context).push<void>(
+        InteractionPageRoute<void>(
+          builder: (_) =>
+              NodeLocPreviewPage(transport: widget.transport, raw: _raw.text),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _previewing = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final number = widget.replyToPostNumber;
@@ -195,7 +218,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
                 Expanded(
                   child: TextField(
                     controller: _raw,
-                    readOnly: _submitting,
+                    readOnly: _submitting || _previewing,
                     autofocus: true,
                     expands: true,
                     minLines: null,
@@ -215,6 +238,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
                   controller: _raw,
                   enabled:
                       !_submitting &&
+                      !_previewing &&
                       detail?.permissions.canReply == true &&
                       detail?.topic.closed == false,
                   onBusyChanged: _onUploadBusyChanged,
@@ -230,21 +254,55 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
                 const SizedBox(height: 12),
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
-                  child: FilledButton.icon(
-                    onPressed: _submitting || _uploading || _retryTimer != null
-                        ? null
-                        : _submit,
-                    icon: _submitting
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Symbols.send_rounded),
-                    label: Text(
-                      _submitting
-                          ? context.l10n.common_loading
-                          : context.l10n.common_send,
-                    ),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed:
+                            _previewing ||
+                                _submitting ||
+                                _uploading ||
+                                _retryTimer != null ||
+                                widget.transport.session?.scope.userId == null
+                            ? null
+                            : _preview,
+                        icon: _previewing
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Symbols.visibility_rounded),
+                        label: Text(
+                          _previewing
+                              ? context.l10n.common_loading
+                              : context.l10n.common_preview,
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed:
+                            _submitting ||
+                                _uploading ||
+                                _previewing ||
+                                _retryTimer != null
+                            ? null
+                            : _submit,
+                        icon: _submitting
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Symbols.send_rounded),
+                        label: Text(
+                          _submitting
+                              ? context.l10n.common_loading
+                              : context.l10n.common_send,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

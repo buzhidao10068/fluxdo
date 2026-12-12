@@ -10,6 +10,7 @@ import '../l10n/s.dart';
 import '../models/draft.dart';
 import '../models/nodeloc_node_detail.dart';
 import '../models/nodeloc_create_topic.dart';
+import 'nodeloc_preview_page.dart';
 import '../providers/draft_store_provider.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
@@ -58,6 +59,7 @@ class _NodeLocCreateTopicPageState
   bool _submitting = false;
   bool _restoringDraft = false;
   bool _uploading = false;
+  bool _previewing = false;
 
   String get _draftKey => 'nodeloc:create_topic:${widget.node}';
 
@@ -240,6 +242,28 @@ class _NodeLocCreateTopicPageState
     }
   }
 
+  Future<void> _preview() async {
+    if (_previewing || _submitting || _uploading || _restoringDraft) return;
+    final transport = _transport;
+    final session = transport?.session;
+    if (transport == null || session == null) return;
+    final scope = session.scope;
+    if (scope.userId == null) return;
+    setState(() => _previewing = true);
+    try {
+      await Navigator.of(context).push<void>(
+        InteractionPageRoute<void>(
+          builder: (_) =>
+              NodeLocPreviewPage(transport: transport, raw: _raw.text),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _previewing = false);
+      }
+    }
+  }
+
   @override
   void dispose() {
     _authController?.removeListener(_onAuthChanged);
@@ -292,7 +316,8 @@ class _NodeLocCreateTopicPageState
           if (_restoringDraft) const LinearProgressIndicator(),
           TextFormField(
             controller: _title,
-            enabled: !denied && !_submitting && !_restoringDraft,
+            enabled:
+                !denied && !_submitting && !_previewing && !_restoringDraft,
             decoration: InputDecoration(
               labelText: context.l10n.createTopic_title,
               hintText: context.l10n.createTopic_titleHint,
@@ -305,7 +330,8 @@ class _NodeLocCreateTopicPageState
           const SizedBox(height: 16),
           TextFormField(
             controller: _raw,
-            enabled: !denied && !_submitting && !_restoringDraft,
+            enabled:
+                !denied && !_submitting && !_previewing && !_restoringDraft,
             minLines: 8,
             maxLines: 16,
             decoration: InputDecoration(
@@ -320,7 +346,8 @@ class _NodeLocCreateTopicPageState
             key: ObjectKey(_transport),
             transport: _transport!,
             controller: _raw,
-            enabled: !denied && !_submitting && !_restoringDraft,
+            enabled:
+                !denied && !_submitting && !_previewing && !_restoringDraft,
             onBusyChanged: _onUploadBusyChanged,
             onInserted: () => unawaited(_saveDraft()),
           ),
@@ -394,6 +421,27 @@ class _NodeLocCreateTopicPageState
               child: Text(context.l10n.nodeLoc_createTopicLoginRequired),
             ),
           const SizedBox(height: 24),
+          OutlinedButton.icon(
+            onPressed:
+                _previewing ||
+                    _submitting ||
+                    _uploading ||
+                    _restoringDraft ||
+                    auth?.session.scope.userId == null
+                ? null
+                : _preview,
+            icon: _previewing
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Symbols.visibility_rounded),
+            label: Text(
+              _previewing
+                  ? context.l10n.common_loading
+                  : context.l10n.common_preview,
+            ),
+          ),
           FilledButton.icon(
             onPressed:
                 denied ||
