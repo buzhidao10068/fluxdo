@@ -10,6 +10,7 @@ import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_reply_service.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../utils/dialog_utils.dart';
+import '../widgets/nodeloc/nodeloc_upload_toolbar.dart';
 
 class NodeLocReplyPage extends StatefulWidget {
   const NodeLocReplyPage({
@@ -33,6 +34,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
   final _raw = TextEditingController();
   NodeLocSessionScope? _scope;
   bool _submitting = false;
+  bool _uploading = false;
   Timer? _retryTimer;
   String? _error;
 
@@ -49,10 +51,16 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
     _raw.clear();
     _retryTimer?.cancel();
     _retryTimer = null;
+    if (!mounted) return;
     setState(() {
       _error = null;
       _submitting = false;
+      _uploading = false;
     });
+  }
+
+  void _onUploadBusyChanged(bool busy) {
+    if (mounted) setState(() => _uploading = busy);
   }
 
   @override
@@ -64,7 +72,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
   }
 
   Future<void> _submit() async {
-    if (_submitting || _retryTimer != null) return;
+    if (_submitting || _uploading || _retryTimer != null) return;
     final raw = _raw.text;
     if (raw.trim().isEmpty) {
       setState(() => _error = context.l10n.nodeLoc_replyEmpty);
@@ -168,6 +176,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
   @override
   Widget build(BuildContext context) {
     final number = widget.replyToPostNumber;
+    final detail = widget.readDetail();
     return PopScope(
       canPop: !_submitting,
       child: Scaffold(
@@ -200,6 +209,16 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
                     ),
                   ),
                 ),
+                NodeLocUploadToolbar(
+                  key: ObjectKey(widget.transport),
+                  transport: widget.transport,
+                  controller: _raw,
+                  enabled:
+                      !_submitting &&
+                      detail?.permissions.canReply == true &&
+                      detail?.topic.closed == false,
+                  onBusyChanged: _onUploadBusyChanged,
+                ),
                 if (_error case final error?)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -212,7 +231,7 @@ class _NodeLocReplyPageState extends State<NodeLocReplyPage> {
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: FilledButton.icon(
-                    onPressed: _submitting || _retryTimer != null
+                    onPressed: _submitting || _uploading || _retryTimer != null
                         ? null
                         : _submit,
                     icon: _submitting

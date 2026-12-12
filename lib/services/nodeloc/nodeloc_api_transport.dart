@@ -135,6 +135,7 @@ class NodeLocApiTransport {
     Duration? receiveTimeout,
     void Function(int sent, int total)? onSendProgress,
     NodeLocSessionScope? scope,
+    int? expectedStatus,
   }) => _send(
     method,
     path,
@@ -147,6 +148,7 @@ class NodeLocApiTransport {
     sendTimeout: sendTimeout,
     receiveTimeout: receiveTimeout,
     onSendProgress: onSendProgress,
+    expectedStatus: expectedStatus,
   );
 
   /// SSE 仍使用同一受限客户端，不允许重定向或向其他 origin 发送令牌。

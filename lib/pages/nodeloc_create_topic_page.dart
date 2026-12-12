@@ -20,6 +20,7 @@ import '../services/nodeloc/nodeloc_nodes_service.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../widgets/auth/nodeloc_auth_scope.dart';
+import '../widgets/nodeloc/nodeloc_upload_toolbar.dart';
 
 class NodeLocCreateTopicPage extends ConsumerStatefulWidget {
   const NodeLocCreateTopicPage({
@@ -56,6 +57,7 @@ class _NodeLocCreateTopicPageState
   Object? _error;
   bool _submitting = false;
   bool _restoringDraft = false;
+  bool _uploading = false;
 
   String get _draftKey => 'nodeloc:create_topic:${widget.node}';
 
@@ -121,6 +123,7 @@ class _NodeLocCreateTopicPageState
   }
 
   void _closeServices() {
+    _uploading = false;
     _detailController?.removeListener(_onDetailChanged);
     _detailController?.dispose();
     _detailController = null;
@@ -133,6 +136,10 @@ class _NodeLocCreateTopicPageState
 
   void _onDetailChanged() {
     if (mounted) setState(() => _detail = _detailController?.detail);
+  }
+
+  void _onUploadBusyChanged(bool busy) {
+    if (mounted) setState(() => _uploading = busy);
   }
 
   Future<void> _restoreDraft() async {
@@ -190,7 +197,7 @@ class _NodeLocCreateTopicPageState
   }
 
   Future<void> _submit() async {
-    if (_submitting || !_formKey.currentState!.validate()) return;
+    if (_submitting || _uploading || !_formKey.currentState!.validate()) return;
     final detailController = _detailController;
     final session = _transport?.session;
     final detail = _detail;
@@ -309,6 +316,14 @@ class _NodeLocCreateTopicPageState
                 : null,
             onChanged: (_) => unawaited(_saveDraft()),
           ),
+          NodeLocUploadToolbar(
+            key: ObjectKey(_transport),
+            transport: _transport!,
+            controller: _raw,
+            enabled: !denied && !_submitting && !_restoringDraft,
+            onBusyChanged: _onUploadBusyChanged,
+            onInserted: () => unawaited(_saveDraft()),
+          ),
           const SizedBox(height: 16),
           if (posting?.minTags case final minimum? when minimum > 0)
             Text(context.l10n.nodeLoc_createTopicMinTags(minimum)),
@@ -381,7 +396,11 @@ class _NodeLocCreateTopicPageState
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed:
-                denied || _submitting || auth?.session.scope.userId == null
+                denied ||
+                    _submitting ||
+                    _uploading ||
+                    _restoringDraft ||
+                    auth?.session.scope.userId == null
                 ? null
                 : _submit,
             icon: _submitting

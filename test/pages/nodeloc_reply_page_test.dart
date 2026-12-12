@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:common_ui/common_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,39 @@ ResponseBody _success() => ResponseBody.fromString(
   '{"held":false,"post":{"id":12,"post_number":2,"html":"<p>ok</p>"}}',
   201,
 );
+
+final class _PickedFile extends PlatformFile {
+  @override
+  String get name => 'image.png';
+  @override
+  Uri get uri => Uri.parse('memory:image.png');
+  @override
+  Future<int?> length() async => 3;
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(Uint8List(3));
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Picker extends FilePickerPlatform {
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    expect(type, FileType.image);
+    return _PickedFile();
+  }
+}
 
 void main() {
   late NodeLocSession session;
@@ -123,6 +157,44 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
+
+  testWidgets('上传时禁止发送，成功后回复正文包含图片 Markdown', (tester) async {
+    final previousPicker = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = _Picker();
+    addTearDown(() => FilePickerPlatform.instance = previousPicker);
+    final pending = Completer<ResponseBody>();
+    await open(tester, (options) async {
+      if (options.uri.path == '/api/v1/uploads') {
+        return pending.future;
+      }
+      return _success();
+    });
+    final raw = tester.widget<TextField>(find.byType(TextField)).controller!;
+    raw.selection = TextSelection.collapsed(offset: raw.text.length);
+    await tester.tap(find.text('上传图片'));
+    await pumpAsync(tester);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    expect(adapter.requests, hasLength(1));
+    pending.complete(
+      ResponseBody.fromString(
+        '{"upload":{"id":1,"url":"/uploads/image.png","image":true,'
+        '"filename":"image.png","size":3}}',
+        201,
+      ),
+    );
+    await tester.pumpAndSettle();
+    const expected =
+        '回复正文\n![image.png](<https://www.nodeloc.com/uploads/image.png>)\n';
+    expect(raw.text, expected);
+    await tester.tap(find.text('发送'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests, hasLength(2));
+    expect(jsonDecode(adapter.requests.last.data as String), {'raw': expected});
+    expect(result?.post?.id, 12);
+  });
 
   testWidgets('字段拒绝保留正文，仅手动重试发出下一次请求', (tester) async {
     await open(tester, (_) async {
