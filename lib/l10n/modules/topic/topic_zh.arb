@@ -444,5 +444,15 @@
     }
   },
   "topics_markPinnedRead": "置顶话题全部标为已读",
-  "topics_markPinnedReadFailed": "置顶话题标为已读失败，请重试"
+  "topics_markPinnedReadFailed": "置顶话题标为已读失败，请重试",
+  "nodeLoc_draftSyncFailed": "云端草稿同步失败，内容仍保存在本机",
+  "nodeLoc_draftConflictTitle": "草稿版本冲突",
+  "nodeLoc_draftConflictBody": "另一台设备修改了这篇草稿。请选择要保留的版本。",
+  "nodeLoc_draftUseHeld": "用电脑上的版本",
+  "nodeLoc_draftUseCurrent": "保留这个",
+  "nodeLoc_draftSaved": "草稿已同步",
+  "nodeLoc_draftPending": "草稿等待同步",
+  "nodeLoc_draftDelete": "删除云端草稿",
+  "nodeLoc_draftRestoreTitle": "恢复云端草稿",
+  "nodeLoc_draftRestoreBody": "恢复此草稿会替换当前编辑内容。是否继续？"
 }

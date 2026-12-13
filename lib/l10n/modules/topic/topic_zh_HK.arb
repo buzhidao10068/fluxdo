@@ -410,5 +410,15 @@
     }
   },
   "topics_markPinnedRead": "置頂話題全部標為已讀",
-  "topics_markPinnedReadFailed": "置頂話題標為已讀失敗，請重試"
+  "topics_markPinnedReadFailed": "置頂話題標為已讀失敗，請重試",
+  "nodeLoc_draftSyncFailed": "雲端草稿同步失敗，內容仍保存在本機",
+  "nodeLoc_draftConflictTitle": "草稿版本衝突",
+  "nodeLoc_draftConflictBody": "另一部裝置修改了這篇草稿。請選擇要保留的版本。",
+  "nodeLoc_draftUseHeld": "使用電腦上的版本",
+  "nodeLoc_draftUseCurrent": "保留這個版本",
+  "nodeLoc_draftSaved": "草稿已同步",
+  "nodeLoc_draftPending": "草稿等待同步",
+  "nodeLoc_draftDelete": "刪除雲端草稿",
+  "nodeLoc_draftRestoreTitle": "還原雲端草稿",
+  "nodeLoc_draftRestoreBody": "還原此草稿會取代目前的編輯內容。是否繼續？"
 }

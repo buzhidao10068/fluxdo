@@ -301,5 +301,15 @@
     }
   },
   "topics_markPinnedRead": "Mark pinned topics as read",
-  "topics_markPinnedReadFailed": "Could not mark pinned topics as read. Please try again."
+  "topics_markPinnedReadFailed": "Could not mark pinned topics as read. Please try again.",
+  "nodeLoc_draftSyncFailed": "Cloud draft sync failed. Your content is still saved on this device.",
+  "nodeLoc_draftConflictTitle": "Draft version conflict",
+  "nodeLoc_draftConflictBody": "This draft was changed on another device. Choose which version to keep.",
+  "nodeLoc_draftUseHeld": "Use the version on this computer",
+  "nodeLoc_draftUseCurrent": "Keep this version",
+  "nodeLoc_draftSaved": "Draft synced",
+  "nodeLoc_draftPending": "Draft waiting to sync",
+  "nodeLoc_draftDelete": "Delete cloud draft",
+  "nodeLoc_draftRestoreTitle": "Restore cloud draft",
+  "nodeLoc_draftRestoreBody": "Restoring this draft will replace the current content. Continue?"
 }
