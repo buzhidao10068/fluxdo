@@ -7,6 +7,7 @@ import '../../models/nodeloc_topic_detail.dart';
 import '../../models/nodeloc_reply.dart';
 import 'nodeloc_api_exception.dart';
 import 'nodeloc_topic_detail_service.dart';
+import 'nodeloc_topic_read_progress.dart';
 
 enum NodeLocPostLocation { found, missing, failed, cancelled }
 
@@ -33,6 +34,8 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   final _bookmarkErrors = <int, Exception>{};
   final _unconfirmed = <int>{};
   final _confirmedDuringPagination = <int, bool>{};
+  NodeLocTopicReadProgress? _reading;
+  final _finishingReads = <Future<void>>{};
 
   NodeLocTopicDetail? get detail => _detail;
   Exception? get error => _error;
@@ -47,6 +50,46 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool get isMerged => _isMerged;
   int? get mergedPostNumber => _mergedPostNumber;
   bool get signedIn => _service.session?.scope.userId != null;
+
+  void observeReading(
+    NodeLocTopicDetail visibleDetail,
+    int index, {
+    required bool atBottom,
+  }) {
+    if (!signedIn || !identical(_detail, visibleDetail)) return;
+    final target = visibleDetail.topic.id;
+    if (_reading?.topicId != target) {
+      _finishReading();
+      _reading = NodeLocTopicReadProgress(
+        _service,
+        target,
+        _service.session!.scope,
+      );
+    }
+    final posts = visibleDetail.posts;
+    _reading!.observe(
+      posts[index].postNumber,
+      end: atBottom && index == posts.length - 1 && !hasMore && !isLoadingMore,
+    );
+  }
+
+  void tickReading({required bool active}) => _reading?.tick(active: active);
+
+  void flushReading() => _reading?.flush();
+
+  void _finishReading() {
+    final pending = _reading?.close();
+    _reading = null;
+    if (pending == null) return;
+    _finishingReads.add(pending);
+    unawaited(pending.whenComplete(() => _finishingReads.remove(pending)));
+  }
+
+  Future<void>? finishWrites() {
+    _finishReading();
+    final writes = [..._finishingReads, ?pendingBookmarkWrites];
+    return writes.isEmpty ? null : Future.wait(writes);
+  }
 
   Future<void>? get pendingBookmarkWrites {
     final scope = _service.session?.scope;
@@ -161,6 +204,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   }
 
   Future<void> _refresh({NodeLocApiException? actionError}) async {
+    flushReading();
     _clearBookmarks();
     _request?.cancel();
     _pageLoad = null;
@@ -297,10 +341,14 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     return NodeLocPostLocation.cancelled;
   }
 
-  void _onSessionChanged() => unawaited(refresh());
+  void _onSessionChanged() {
+    _finishReading();
+    unawaited(refresh());
+  }
 
   @override
   void dispose() {
+    _finishReading();
     _service.session?.removeListener(_onSessionChanged);
     _clearBookmarks();
     _identity = Object();

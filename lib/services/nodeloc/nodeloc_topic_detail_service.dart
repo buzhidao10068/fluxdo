@@ -13,6 +13,31 @@ final class NodeLocTopicDetailService {
   NodeLocSession? get session => _transport.session;
   NodeLocBookmarksService get bookmarks => NodeLocBookmarksService(_transport);
 
+  Future<void> reportRead({
+    required int topicId,
+    required int postNumber,
+    required int seconds,
+    required bool end,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+  }) async {
+    if (session == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    session!.requireCurrent(scope);
+    if (topicId <= 0) throw ArgumentError.value(topicId, 'topicId');
+    if (postNumber <= 0) throw ArgumentError.value(postNumber, 'postNumber');
+    if (seconds < 0) throw ArgumentError.value(seconds, 'seconds');
+    await _transport.requestJson(
+      'PUT',
+      'topics/$topicId/read',
+      body: {'post_number': postNumber, 'seconds': seconds, 'end': end},
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 204,
+    );
+  }
+
   Future<bool> readBookmark({
     required int topicId,
     required int postId,

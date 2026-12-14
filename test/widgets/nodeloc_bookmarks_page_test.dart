@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +35,13 @@ ResponseBody _detail(bool saved) => authReply({
   'permissions': {'reply': false},
 });
 
+bool _isReading(RequestOptions request) =>
+    request.method == 'PUT' && request.uri.path == '/api/v1/topics/42/read';
+
 Future<NodeLocSession> _open(WidgetTester tester, AuthAdapter adapter) async {
+  final respond = adapter.respond;
+  adapter.respond = (request) =>
+      _isReading(request) ? ResponseBody.fromString('', 204) : respond(request);
   final session = NodeLocSession(NodeLocSiteConfig.production)
     ..setAccount(userId: 1, bearerToken: 'test-token');
   addTearDown(session.dispose);
@@ -124,6 +131,7 @@ void main() {
     expect(find.byTooltip('收藏帖子'), findsOneWidget);
     expect(
       adapter.requests
+          .where((request) => !_isReading(request))
           .where((request) => request.method != 'GET')
           .single
           .uri
@@ -132,6 +140,13 @@ void main() {
     );
     Navigator.of(tester.element(find.byType(NodeLocTopicDetailPage))).pop();
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 30));
+    final reading = adapter.requests.where(_isReading).single;
+    expect(jsonDecode(reading.data as String), {
+      'post_number': 7,
+      'seconds': 0,
+      'end': true,
+    });
     expect(find.text('暂无收藏'), findsOneWidget);
     expect(find.text('收藏的主题'), findsNothing);
   });
@@ -158,7 +173,10 @@ void main() {
       await tester.tap(find.byTooltip('取消收藏'));
       await tester.pump(const Duration(milliseconds: 30));
       await tester.pump(const Duration(milliseconds: 30));
-      expect(adapter.requests.last.method, 'DELETE');
+      final requests = adapter.requests.where(
+        (request) => !_isReading(request),
+      );
+      expect(requests.last.method, 'DELETE');
       if (leave) {
         Navigator.of(detail).pop();
       } else {
@@ -168,7 +186,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
       if (leave) expect(detail.mounted, isFalse);
-      expect(adapter.requests.last.method, 'DELETE');
+      expect(requests.last.method, 'DELETE');
       saved = false;
       write.complete(ResponseBody.fromString('', 204));
       await tester.pumpAndSettle();
@@ -176,7 +194,7 @@ void main() {
         leave ? find.text('暂无收藏') : find.byTooltip('收藏帖子'),
         findsOneWidget,
       );
-      expect(adapter.requests.map((request) => request.method), [
+      expect(requests.map((request) => request.method), [
         'GET',
         'GET',
         'DELETE',

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_icons/app_icons.dart';
 import 'package:common_ui/common_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:positioned_sliver_list/positioned_sliver_list.dart';
@@ -49,7 +50,6 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   NodeLocVideosService? _videos;
   NodeLocTopicDetailController? _controller;
   String? _acceptLanguage;
-  final _contentKey = GlobalKey<_TopicDetailContentState>();
 
   @override
   void didChangeDependencies() {
@@ -93,7 +93,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     _images = null;
     _ownedMediaSession?.dispose();
     _ownedMediaSession = null;
-    final pending = _controller?.pendingBookmarkWrites;
+    final pending = _controller?.finishWrites();
     _controller?.dispose();
     _controller = null;
     final transport = _transport;
@@ -147,6 +147,9 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     builder: (context, _) {
       final controller = _controller!;
       final detail = controller.detail;
+      final contentKey = GlobalObjectKey<_TopicDetailContentState>(
+        controller.identity,
+      );
       return Scaffold(
         backgroundColor: PageBackgroundScope.contentColor(
           context,
@@ -166,7 +169,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
             IconButton(
               onPressed: detail == null
                   ? null
-                  : () => _contentKey.currentState?.promptForPost(),
+                  : () => contentKey.currentState?.promptForPost(),
               tooltip: context.l10n.nodeLoc_jumpToPost,
               icon: const Icon(Symbols.tag_rounded),
             ),
@@ -208,7 +211,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     ),
                   )
                 : _TopicDetailContent(
-                    key: _contentKey,
+                    key: contentKey,
                     detail: detail,
                     controller: controller,
                     images: _images!,
@@ -276,9 +279,18 @@ class _TopicDetailContent extends StatefulWidget {
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
 }
 
-class _TopicDetailContentState extends State<_TopicDetailContent> {
+class _TopicDetailContentState extends State<_TopicDetailContent>
+    with WidgetsBindingObserver {
   final _scrollController = ScrollController();
   final _listController = ListController();
+  Timer? _readingTimer;
+  Timer? _activeWindow;
+  bool _observationScheduled = false;
+  bool _readingReady = false;
+  bool _jumpPending = false;
+  ModalRoute<dynamic>? _route;
+  bool _tickerEnabled = false;
+  bool _foreground = true;
   bool _locating = false;
   NodeLocPostLocation? _location;
   int? _target;
@@ -290,6 +302,16 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    _listController.addListener(_scheduleObservation);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    final initial =
+        widget.initialPostNumber ??
+        (widget.controller.signedIn
+            ? widget.detail.topic.lastReadPostNumber
+            : null);
     if (widget.controller.isMerged) {
       _mergedLocation = true;
       final postNumber = widget.controller.mergedPostNumber;
@@ -300,12 +322,111 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
           if (mounted) unawaited(_locate(postNumber, merged: true));
         });
       }
-    } else if (widget.initialPostNumber case final postNumber?
-        when postNumber > 1) {
+    } else if (initial != null && initial > 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_locate(postNumber));
+        if (mounted) unawaited(_locate(initial));
       });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncReading();
+  }
+
+  @override
+  void didUpdateWidget(_TopicDetailContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.detail != widget.detail) {
+      _readingReady = false;
+      _readingTimer?.cancel();
+      _readingTimer = null;
+      _syncReading();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncReading();
+  }
+
+  bool get _canRead =>
+      _foreground &&
+      _route?.isCurrent == true &&
+      !_route!.offstage &&
+      _tickerEnabled &&
+      !_locating &&
+      !_jumpPending &&
+      widget.controller.signedIn;
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent || event is KeyRepeatEvent) _touch();
+    return false;
+  }
+
+  void _touch() {
+    if (!_canRead) return;
+    _activeWindow?.cancel();
+    _activeWindow = Timer(
+      const Duration(minutes: 1),
+      () => _activeWindow = null,
+    );
+  }
+
+  void _syncReading() {
+    if (!_canRead) {
+      _readingTimer?.cancel();
+      _readingTimer = null;
+      _readingReady = false;
+      _activeWindow?.cancel();
+      widget.controller.flushReading();
+      return;
+    }
+    _scheduleObservation();
+    if (_readingTimer != null || !_readingReady) return;
+    _touch();
+    _readingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_canRead) return;
+      if (_observeReading()) {
+        widget.controller.tickReading(active: _activeWindow?.isActive ?? false);
+      }
+    });
+  }
+
+  void _scheduleObservation() {
+    if (_observationScheduled || !_canRead) return;
+    _observationScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _observationScheduled = false;
+      if (mounted && _canRead) _observeReading();
+    });
+  }
+
+  bool _observeReading() {
+    if (!_listController.isAttached || !_scrollController.hasClients) {
+      return false;
+    }
+    final range = _listController.unobstructedVisibleRange;
+    final posts = widget.detail.posts;
+    if (range == null || range.first >= posts.length) return false;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions || position.viewportDimension <= 0) {
+      return false;
+    }
+    widget.controller.observeReading(
+      widget.detail,
+      range.last.clamp(0, posts.length - 1).toInt(),
+      atBottom: position.extentAfter == 0,
+    );
+    if (!_readingReady) {
+      _readingReady = true;
+      _syncReading();
+    }
+    return true;
   }
 
   Future<void> promptForPost() async {
@@ -325,17 +446,23 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
     final identity = controller.identity;
     setState(() {
       _locating = true;
+      _readingReady = false;
       _target = postNumber;
       _mergedLocation = merged;
       _location = null;
     });
+    _syncReading();
     final result = await controller.locatePost(postNumber);
     if (!mounted || !identical(identity, controller.identity)) return;
     setState(() {
       _locating = false;
       _location = result;
+      _jumpPending = result == NodeLocPostLocation.found;
     });
-    if (result != NodeLocPostLocation.found) return;
+    if (result != NodeLocPostLocation.found) {
+      _syncReading();
+      return;
+    }
     // 等待追加的楼层完成布局后，按楼层号对应的列表索引定位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !identical(identity, controller.identity)) return;
@@ -351,18 +478,32 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
           alignment: 0,
         );
       }
+      _jumpPending = false;
+      _syncReading();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _activeWindow?.cancel();
+    _readingTimer?.cancel();
     _scrollController.dispose();
     _listController.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _touch(),
+    onPointerMove: (_) => _touch(),
+    onPointerHover: (_) => _touch(),
+    onPointerSignal: (_) => _touch(),
+    child: _buildContent(context),
+  );
+
+  Widget _buildContent(BuildContext context) {
     final detail = widget.detail;
     final controller = widget.controller;
     final message = switch (_location) {
@@ -417,6 +558,8 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
         Expanded(
           child: NotificationListener<ScrollUpdateNotification>(
             onNotification: (notification) {
+              _touch();
+              _scheduleObservation();
               if (notification.metrics.extentAfter < 300 &&
                   controller.loadMoreError == null &&
                   !_locating) {
