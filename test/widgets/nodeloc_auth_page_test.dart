@@ -90,6 +90,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('alice'), findsOneWidget);
     expect(find.text('编辑资料'), findsOneWidget);
+    expect(find.text('我的收藏'), findsOneWidget);
     expect(adapter.requests.single.uri.path, '/api/v1/auth/app/exchange');
   });
 
@@ -100,6 +101,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(adapter.requests, isEmpty);
     expect(find.text('编辑资料'), findsNothing);
+    expect(find.text('我的收藏'), findsNothing);
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNotNull,

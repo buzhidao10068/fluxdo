@@ -1,5 +1,11 @@
 {
   "@@locale": "en",
+  "bookmark_nodeLocTitle": "My bookmarks",
+  "bookmark_nodeLocEmpty": "No bookmarks yet",
+  "bookmark_nodeLocMore": "Load more bookmarks",
+  "bookmark_nodeLocAdd": "Bookmark post",
+  "bookmark_nodeLocRemove": "Remove bookmark",
+  "bookmark_nodeLocUnconfirmed": "Couldn't confirm bookmark status. Try again.",
   "bookmark_deleteConfirm": "Delete this bookmark?",
   "bookmark_editBookmark": "Edit bookmark",
   "bookmark_nameHint": "Add a note...",

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../models/nodeloc_topic_detail.dart';
 import 'nodeloc_api_transport.dart';
+import 'nodeloc_bookmarks_service.dart';
 import 'nodeloc_session.dart';
 
 final class NodeLocTopicDetailService {
@@ -10,6 +11,37 @@ final class NodeLocTopicDetailService {
   final NodeLocApiTransport _transport;
 
   NodeLocSession? get session => _transport.session;
+  NodeLocBookmarksService get bookmarks => NodeLocBookmarksService(_transport);
+
+  Future<bool> readBookmark({
+    required int topicId,
+    required int postId,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+    int? after,
+  }) async {
+    while (true) {
+      final page = await detail(
+        topicId,
+        after: after,
+        scope: scope,
+        cancelToken: cancelToken,
+      );
+      for (final post in page.posts) {
+        if (post.id == postId) {
+          return post.viewerBookmarked ??
+              (throw const FormatException('NodeLoc 收藏状态缺失'));
+        }
+      }
+      final next = page.nextAfter;
+      if (page.posts.isEmpty ||
+          next == null ||
+          after != null && next <= after) {
+        throw const FormatException('NodeLoc 未找到目标帖子');
+      }
+      after = next;
+    }
+  }
 
   Future<NodeLocTopicDetail> detail(
     int topicId, {

@@ -28,6 +28,11 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool _isLoading = true;
   bool _isMerged = false;
   int? _mergedPostNumber;
+  final _postCursors = <int, int>{};
+  final _bookmarkRequests = <int, CancelToken>{};
+  final _bookmarkErrors = <int, Exception>{};
+  final _unconfirmed = <int>{};
+  final _confirmedDuringPagination = <int, bool>{};
 
   NodeLocTopicDetail? get detail => _detail;
   Exception? get error => _error;
@@ -41,6 +46,92 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool get hasMore => _detail?.nextAfter != null;
   bool get isMerged => _isMerged;
   int? get mergedPostNumber => _mergedPostNumber;
+  bool get signedIn => _service.session?.scope.userId != null;
+
+  Future<void>? get pendingBookmarkWrites {
+    final scope = _service.session?.scope;
+    return scope == null
+        ? null
+        : _service.bookmarks.pendingWrites(scope, topicId: topicId);
+  }
+
+  bool bookmarkBusy(int postId) => _bookmarkRequests.containsKey(postId);
+  Exception? bookmarkError(int postId) => _bookmarkErrors[postId];
+  bool bookmarkUnconfirmed(int postId) => _unconfirmed.contains(postId);
+
+  void _clearBookmarks() {
+    for (final request in _bookmarkRequests.values) {
+      request.cancel();
+    }
+    _bookmarkRequests.clear();
+    _bookmarkErrors.clear();
+    _unconfirmed.clear();
+    _postCursors.clear();
+    _confirmedDuringPagination.clear();
+  }
+
+  Future<void> toggleBookmark(NodeLocTopicPost post) async {
+    final session = _service.session;
+    final detail = _detail;
+    final postId = post.id;
+    final bookmarked = post.viewerBookmarked;
+    if (session == null ||
+        !signedIn ||
+        detail == null ||
+        bookmarked == null ||
+        bookmarkBusy(postId) ||
+        !detail.posts.contains(post)) {
+      return;
+    }
+    final scope = session.scope;
+    final identity = _identity;
+    final request = _bookmarkRequests[postId] = CancelToken();
+    bool current() =>
+        identical(_bookmarkRequests[postId], request) &&
+        session.isCurrent(scope);
+    _bookmarkErrors.remove(postId);
+    try {
+      final write = _unconfirmed.contains(postId)
+          ? null
+          : _service.bookmarks.setBookmark(
+              topicId: topicId,
+              postId: postId,
+              bookmarked: !bookmarked,
+              scope: scope,
+            );
+      notifyListeners();
+      if (write != null) {
+        await write;
+        if (!current()) return;
+        _unconfirmed.add(postId);
+      }
+      final actual = await _service.readBookmark(
+        topicId: detail.topic.id,
+        postId: postId,
+        after: _postCursors[postId],
+        scope: scope,
+        cancelToken: request,
+      );
+      if (!current()) return;
+      _unconfirmed.remove(postId);
+      if (isLoadingMore) _confirmedDuringPagination[postId] = actual;
+      final latest = _detail!.posts.firstWhere((item) => item.id == postId);
+      _detail = _detail!.appendReply(latest.withBookmark(actual));
+    } on Exception catch (error) {
+      if (!current()) return;
+      _bookmarkErrors[postId] = error;
+      if (error is NodeLocApiException) {
+        await handleActionRejection(error, requestIdentity: identity);
+      } else {
+        _unconfirmed.add(postId);
+      }
+    } finally {
+      if (current()) {
+        _bookmarkRequests.remove(postId);
+        notifyListeners();
+      }
+    }
+  }
 
   Future<void> refresh() => _refresh();
 
@@ -70,6 +161,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   }
 
   Future<void> _refresh({NodeLocApiException? actionError}) async {
+    _clearBookmarks();
     _request?.cancel();
     _pageLoad = null;
     final request = _request = CancelToken();
@@ -87,8 +179,10 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _isLoading = true;
     _isMerged = false;
     _mergedPostNumber = null;
+    final pending = pendingBookmarkWrites;
     notifyListeners();
     try {
+      if (pending != null) await pending;
       var targetId = topicId;
       final visited = <int>{topicId};
       while (isCurrent()) {
@@ -155,7 +249,13 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       if (page.nextAfter != null && page.nextAfter! <= after) {
         throw const FormatException('NodeLoc 楼层分页游标未前进');
       }
-      _detail = _detail!.append(page);
+      _detail = _detail!.append(
+        page,
+        confirmedBookmarks: _confirmedDuringPagination,
+      );
+      for (final post in page.posts) {
+        _postCursors[post.id] = after;
+      }
     } on Exception catch (error) {
       if (!isCurrent()) return;
       if (error is NodeLocApiException &&
@@ -164,6 +264,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
               error.statusCode == 404)) {
         // 读取被拒绝后立即撤销旧正文和权限，由用户重试重新确认访问。
         _identity = Object();
+        _clearBookmarks();
         _pageLoad = null;
         _detail = null;
         _error = error;
@@ -173,6 +274,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       }
     } finally {
       if (isCurrent()) {
+        _confirmedDuringPagination.clear();
         _request = null;
         notifyListeners();
       }
@@ -200,6 +302,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   @override
   void dispose() {
     _service.session?.removeListener(_onSessionChanged);
+    _clearBookmarks();
     _identity = Object();
     _request?.cancel();
     _request = null;

@@ -1,5 +1,11 @@
 {
   "@@locale": "zh",
+  "bookmark_nodeLocTitle": "我的收藏",
+  "bookmark_nodeLocEmpty": "暂无收藏",
+  "bookmark_nodeLocMore": "加载更多收藏",
+  "bookmark_nodeLocAdd": "收藏帖子",
+  "bookmark_nodeLocRemove": "取消收藏",
+  "bookmark_nodeLocUnconfirmed": "无法确认收藏状态，请重试",
   "bookmark_deleteConfirm": "确定要删除这个书签吗？",
   "bookmark_editBookmark": "编辑书签",
   "bookmark_nameHint": "为书签添加备注...",

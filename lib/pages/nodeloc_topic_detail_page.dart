@@ -93,9 +93,15 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     _images = null;
     _ownedMediaSession?.dispose();
     _ownedMediaSession = null;
+    final pending = _controller?.pendingBookmarkWrites;
     _controller?.dispose();
     _controller = null;
-    _transport?.close(force: true);
+    final transport = _transport;
+    if (pending == null) {
+      transport?.close(force: true);
+    } else {
+      unawaited(pending.then((_) => transport?.close(force: true)));
+    }
     _transport = null;
     _videos = null;
     _ownedSession?.dispose();
@@ -443,6 +449,13 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
                   );
                 }
                 final post = detail.posts[index];
+                final canReply =
+                    controller.permissions.canReply && !detail.topic.closed;
+                final bookmarked = controller.signedIn
+                    ? post.viewerBookmarked
+                    : null;
+                final busy = controller.bookmarkBusy(post.id);
+                final unconfirmed = controller.bookmarkUnconfirmed(post.id);
                 return Padding(
                   key: ValueKey(post.id),
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -470,18 +483,70 @@ class _TopicDetailContentState extends State<_TopicDetailContent> {
                             ],
                           ),
                         ),
-                      if (controller.permissions.canReply &&
-                          !detail.topic.closed)
+                      if (canReply || bookmarked != null)
                         Align(
                           alignment: AlignmentDirectional.centerEnd,
-                          child: TextButton.icon(
-                            onPressed: () =>
-                                _reply(postNumber: post.postNumber),
-                            icon: const Icon(Symbols.reply_rounded),
-                            label: Text(
-                              context.l10n.nodeLoc_replyPost(post.postNumber),
-                            ),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (bookmarked != null && !unconfirmed)
+                                IconButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => controller.toggleBookmark(post),
+                                  tooltip: bookmarked
+                                      ? context.l10n.bookmark_nodeLocRemove
+                                      : context.l10n.bookmark_nodeLocAdd,
+                                  icon: Icon(
+                                    bookmarked
+                                        ? Symbols.bookmark_rounded
+                                        : Symbols.bookmark_border_rounded,
+                                    fill: bookmarked ? 1 : 0,
+                                  ),
+                                ),
+                              if (canReply)
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _reply(postNumber: post.postNumber),
+                                  icon: const Icon(Symbols.reply_rounded),
+                                  label: Text(
+                                    context.l10n.nodeLoc_replyPost(
+                                      post.postNumber,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
+                      if (controller.bookmarkError(post.id) case final error?)
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              [
+                                _restrictionTitle(
+                                  context,
+                                  error,
+                                  fallback:
+                                      error is NodeLocApiException &&
+                                          error.statusCode == 404
+                                      ? context.l10n.network_notFound
+                                      : context
+                                            .l10n
+                                            .bookmark_nodeLocUnconfirmed,
+                                ),
+                                if (error is NodeLocApiException)
+                                  ?error.message,
+                              ].join('\n'),
+                            ),
+                            if (unconfirmed)
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => controller.toggleBookmark(post),
+                                child: Text(context.l10n.common_retry),
+                              ),
+                          ],
                         ),
                       NodeLocPostContent(
                         html: post.html,

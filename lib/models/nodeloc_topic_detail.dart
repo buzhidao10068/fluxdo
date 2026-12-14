@@ -15,10 +15,16 @@ final class NodeLocTopicDetail {
   final NodeLocTopicPermissions permissions;
   final int? nextAfter;
 
-  NodeLocTopicDetail append(NodeLocTopicDetail page) {
+  NodeLocTopicDetail append(
+    NodeLocTopicDetail page, {
+    Map<int, bool> confirmedBookmarks = const {},
+  }) {
     final postsById = {for (final post in posts) post.id: post};
     for (final post in page.posts) {
-      postsById[post.id] = post;
+      final confirmed = confirmedBookmarks[post.id];
+      postsById[post.id] = confirmed == null
+          ? post
+          : post.withBookmark(confirmed);
     }
     return NodeLocTopicDetail(
       topic: page.topic,
@@ -77,6 +83,7 @@ final class NodeLocTopicPost {
     required this.id,
     required this.postNumber,
     required this.html,
+    this.viewerBookmarked,
     this.replyToPostNumber,
     this.author,
     this.authorTitle,
@@ -87,11 +94,24 @@ final class NodeLocTopicPost {
   final int id;
   final int postNumber;
   final String html;
+  final bool? viewerBookmarked;
   final int? replyToPostNumber;
   final String? author;
   final String? authorTitle;
   final NodeLocTitleStyle? authorTitleStyle;
   final String? authorTitleSource;
+
+  NodeLocTopicPost withBookmark(bool bookmarked) => NodeLocTopicPost(
+    id: id,
+    postNumber: postNumber,
+    html: html,
+    viewerBookmarked: bookmarked,
+    replyToPostNumber: replyToPostNumber,
+    author: author,
+    authorTitle: authorTitle,
+    authorTitleStyle: authorTitleStyle,
+    authorTitleSource: authorTitleSource,
+  );
 
   NodeLocDisplayTitle get displayTitle => NodeLocDisplayTitle(
     text: authorTitle,
@@ -114,6 +134,9 @@ final class NodeLocTopicPost {
       id: json['id'] as int,
       postNumber: json['post_number'] as int,
       html: json['html'] as String,
+      viewerBookmarked: json['viewer_bookmarked'] is bool
+          ? json['viewer_bookmarked'] as bool
+          : null,
       replyToPostNumber:
           json['reply_to_post_number'] is int &&
               (json['reply_to_post_number'] as int) > 0
