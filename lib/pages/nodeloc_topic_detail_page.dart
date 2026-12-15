@@ -599,6 +599,8 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                     : null;
                 final busy = controller.bookmarkBusy(post.id);
                 final unconfirmed = controller.bookmarkUnconfirmed(post.id);
+                final vote = controller.signedIn ? post.vote : null;
+                final canVote = vote != null && controller.canToggleVote(post);
                 return Padding(
                   key: ValueKey(post.id),
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -626,12 +628,26 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                             ],
                           ),
                         ),
-                      if (canReply || bookmarked != null)
+                      if (canReply || bookmarked != null || vote != null)
                         Align(
                           alignment: AlignmentDirectional.centerEnd,
                           child: Wrap(
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              if (vote != null)
+                                for (final direction
+                                    in NodeLocVoteDirection.values)
+                                  _VoteButton(
+                                    vote: vote,
+                                    direction: direction,
+                                    ownPost: controller.isOwnPost(post),
+                                    onPressed: canVote
+                                        ? () => controller.toggleVote(
+                                            post,
+                                            direction,
+                                          )
+                                        : null,
+                                  ),
                               if (bookmarked != null && !unconfirmed)
                                 IconButton(
                                   onPressed: busy
@@ -660,6 +676,19 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                                 ),
                             ],
                           ),
+                        ),
+                      if (controller.voteRetrySeconds(post.id)
+                          case final seconds?)
+                        Text(context.l10n.nodeLoc_replyRateLimited(seconds))
+                      else if (controller.voteError(post.id) case final error?)
+                        Text(
+                          [
+                            if (controller.voteUnconfirmed(post.id))
+                              context.l10n.nodeLoc_voteUnconfirmed
+                            else
+                              context.l10n.nodeLoc_voteFailed,
+                            if (error is NodeLocApiException) ?error.message,
+                          ].join('\n'),
                         ),
                       if (controller.bookmarkError(post.id) case final error?)
                         Wrap(
@@ -705,6 +734,46 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
           ),
         ),
       ],
+    );
+  }
+}
+
+class _VoteButton extends StatelessWidget {
+  const _VoteButton({
+    required this.vote,
+    required this.direction,
+    required this.ownPost,
+    required this.onPressed,
+  });
+
+  final NodeLocPostVote vote;
+  final NodeLocVoteDirection direction;
+  final bool ownPost;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final up = direction == NodeLocVoteDirection.up;
+    final voted = vote.viewerVote == direction.value;
+    final l10n = context.l10n;
+    final message = switch ((up, voted)) {
+      _ when ownPost => l10n.nodeLoc_voteOwnPost,
+      _ when onPressed == null => l10n.nodeLoc_voteUnavailable,
+      (true, true) => l10n.nodeLoc_undoUpvote,
+      (true, false) => l10n.nodeLoc_upvote,
+      (false, true) => l10n.nodeLoc_undoDownvote,
+      (false, false) => l10n.nodeLoc_downvote,
+    };
+    return Tooltip(
+      message: message,
+      child: TextButton.icon(
+        onPressed: onPressed,
+        icon: Icon(
+          up ? AppIcons.thumbUp : AppIcons.thumbDown,
+          fill: voted ? 1 : 0,
+        ),
+        label: Text('${up ? vote.upvotes : vote.downvotes}'),
+      ),
     );
   }
 }

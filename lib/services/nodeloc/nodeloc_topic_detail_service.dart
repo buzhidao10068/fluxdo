@@ -38,6 +38,38 @@ final class NodeLocTopicDetailService {
     );
   }
 
+  Future<({NodeLocPostVote vote, NodeLocVoteReputation? reputation})> setVote({
+    required int postId,
+    required int value,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+  }) async {
+    if (session == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    session!.requireCurrent(scope);
+    if (postId <= 0) throw ArgumentError.value(postId, 'postId');
+    if (!NodeLocVoteDirection.supports(value)) {
+      throw ArgumentError.value(value, 'value');
+    }
+    final response = await _transport.requestJson(
+      'PUT',
+      'posts/$postId/vote',
+      body: {'value': value, 'from': 'topic'},
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 200,
+    );
+    final vote = parseNodeLocPostVote(response);
+    if (vote == null) throw const FormatException('NodeLoc 投票响应格式无效');
+    NodeLocVoteReputation? reputation;
+    if (response case {'reputation': {'counted': bool counted} && final info}) {
+      final reason = info['reason'];
+      reputation = (counted: counted, reason: reason is String ? reason : null);
+    }
+    return (vote: vote, reputation: reputation);
+  }
+
   Future<bool> readBookmark({
     required int topicId,
     required int postId,

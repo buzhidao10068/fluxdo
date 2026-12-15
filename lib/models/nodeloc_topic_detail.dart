@@ -18,13 +18,15 @@ final class NodeLocTopicDetail {
   NodeLocTopicDetail append(
     NodeLocTopicDetail page, {
     Map<int, bool> confirmedBookmarks = const {},
+    Map<int, NodeLocPostVote> confirmedVotes = const {},
   }) {
     final postsById = {for (final post in posts) post.id: post};
     for (final post in page.posts) {
-      final confirmed = confirmedBookmarks[post.id];
-      postsById[post.id] = confirmed == null
+      final bookmark = confirmedBookmarks[post.id];
+      final vote = confirmedVotes[post.id];
+      postsById[post.id] = bookmark == null && vote == null
           ? post
-          : post.withBookmark(confirmed);
+          : post.withViewerState(bookmarked: bookmark, vote: vote);
     }
     return NodeLocTopicDetail(
       topic: page.topic,
@@ -78,13 +80,43 @@ final class NodeLocTopicDetail {
   }
 }
 
+typedef NodeLocPostVote = ({int upvotes, int downvotes, int viewerVote});
+typedef NodeLocVoteReputation = ({bool counted, String? reason});
+
+enum NodeLocVoteDirection {
+  up(1),
+  down(-1);
+
+  const NodeLocVoteDirection(this.value);
+
+  final int value;
+
+  static bool supports(int? value) =>
+      value == 0 || values.any((direction) => direction.value == value);
+}
+
+NodeLocPostVote? parseNodeLocPostVote(Object? json) {
+  if (json
+      case {
+        'upvotes': int upvotes,
+        'downvotes': int downvotes,
+        'viewer_vote': int viewerVote,
+      }
+      when upvotes >= 0 && downvotes >= 0) {
+    return (upvotes: upvotes, downvotes: downvotes, viewerVote: viewerVote);
+  }
+  return null;
+}
+
 final class NodeLocTopicPost {
   const NodeLocTopicPost({
     required this.id,
     required this.postNumber,
     required this.html,
     this.viewerBookmarked,
+    this.vote,
     this.replyToPostNumber,
+    this.authorId,
     this.author,
     this.authorTitle,
     this.authorTitleStyle,
@@ -95,23 +127,28 @@ final class NodeLocTopicPost {
   final int postNumber;
   final String html;
   final bool? viewerBookmarked;
+  final NodeLocPostVote? vote;
   final int? replyToPostNumber;
+  final int? authorId;
   final String? author;
   final String? authorTitle;
   final NodeLocTitleStyle? authorTitleStyle;
   final String? authorTitleSource;
 
-  NodeLocTopicPost withBookmark(bool bookmarked) => NodeLocTopicPost(
-    id: id,
-    postNumber: postNumber,
-    html: html,
-    viewerBookmarked: bookmarked,
-    replyToPostNumber: replyToPostNumber,
-    author: author,
-    authorTitle: authorTitle,
-    authorTitleStyle: authorTitleStyle,
-    authorTitleSource: authorTitleSource,
-  );
+  NodeLocTopicPost withViewerState({bool? bookmarked, NodeLocPostVote? vote}) =>
+      NodeLocTopicPost(
+        id: id,
+        postNumber: postNumber,
+        html: html,
+        viewerBookmarked: bookmarked ?? viewerBookmarked,
+        vote: this.vote == null ? null : vote ?? this.vote,
+        replyToPostNumber: replyToPostNumber,
+        authorId: authorId,
+        author: author,
+        authorTitle: authorTitle,
+        authorTitleStyle: authorTitleStyle,
+        authorTitleSource: authorTitleSource,
+      );
 
   NodeLocDisplayTitle get displayTitle => NodeLocDisplayTitle(
     text: authorTitle,
@@ -130,10 +167,17 @@ final class NodeLocTopicPost {
         (json['author_title'] != null && json['author_title'] is! String)) {
       throw const FormatException('NodeLoc 帖子详情格式无效');
     }
+    final showVote =
+        json['kind'] == 'post' &&
+        json['deleted'] != true &&
+        json['hidden'] != true &&
+        json['locked'] != true &&
+        (!json.containsKey('can_vote') || json['can_vote'] == true);
     return NodeLocTopicPost(
       id: json['id'] as int,
       postNumber: json['post_number'] as int,
       html: json['html'] as String,
+      vote: showVote ? parseNodeLocPostVote(json) : null,
       viewerBookmarked: json['viewer_bookmarked'] is bool
           ? json['viewer_bookmarked'] as bool
           : null,
@@ -142,6 +186,7 @@ final class NodeLocTopicPost {
               (json['reply_to_post_number'] as int) > 0
           ? json['reply_to_post_number'] as int
           : null,
+      authorId: json['author_id'] is int ? json['author_id'] as int : null,
       author: json['author'] as String?,
       authorTitle: json['author_title'] as String?,
       authorTitleStyle: NodeLocTitleStyle.fromJson(json['author_title_style']),
@@ -154,10 +199,15 @@ final class NodeLocTopicPost {
 
 /// null 表示响应没有提供对应权限。
 final class NodeLocTopicPermissions {
-  const NodeLocTopicPermissions({this.reply, this.moderate});
+  const NodeLocTopicPermissions({
+    this.reply,
+    this.moderate,
+    this.allowVoteRequest = false,
+  });
 
   final bool? reply;
   final bool? moderate;
+  final bool allowVoteRequest;
 
   bool get canReply => reply == true;
   bool get canModerate => moderate == true;
@@ -172,6 +222,9 @@ final class NodeLocTopicPermissions {
     return NodeLocTopicPermissions(
       reply: reply as bool?,
       moderate: moderate as bool?,
+      allowVoteRequest: json.containsKey('vote')
+          ? json['vote'] == true
+          : reply is bool && moderate is bool,
     );
   }
 }

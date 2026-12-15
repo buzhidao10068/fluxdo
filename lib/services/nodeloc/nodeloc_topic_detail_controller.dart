@@ -34,6 +34,11 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   final _bookmarkErrors = <int, Exception>{};
   final _unconfirmed = <int>{};
   final _confirmedDuringPagination = <int, bool>{};
+  final _votesDuringPagination = <int, NodeLocPostVote>{};
+  final _voteRequests = <int, ({CancelToken token, Completer<void> done})>{};
+  final _voteErrors = <int, Exception>{};
+  final _rejectedVotes = <int>{};
+  final _voteCooldowns = <int, ({Timer timer, int seconds})>{};
   NodeLocTopicReadProgress? _reading;
   final _finishingReads = <Future<void>>{};
 
@@ -87,9 +92,14 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   Future<void>? finishWrites() {
     _finishReading();
-    final writes = [..._finishingReads, ?pendingBookmarkWrites];
+    final writes = [..._finishingReads, ..._pendingPostWrites];
     return writes.isEmpty ? null : Future.wait(writes);
   }
+
+  List<Future<void>> get _pendingPostWrites => [
+    ?pendingBookmarkWrites,
+    for (final request in _voteRequests.values) request.done.future,
+  ];
 
   Future<void>? get pendingBookmarkWrites {
     final scope = _service.session?.scope;
@@ -102,7 +112,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   Exception? bookmarkError(int postId) => _bookmarkErrors[postId];
   bool bookmarkUnconfirmed(int postId) => _unconfirmed.contains(postId);
 
-  void _clearBookmarks() {
+  void _clearPostState() {
     for (final request in _bookmarkRequests.values) {
       request.cancel();
     }
@@ -111,6 +121,129 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _unconfirmed.clear();
     _postCursors.clear();
     _confirmedDuringPagination.clear();
+    _votesDuringPagination.clear();
+    _voteErrors.clear();
+  }
+
+  void _resetVotes({required bool cancelWrites}) {
+    if (cancelWrites) {
+      for (final request in _voteRequests.values) {
+        request.token.cancel();
+      }
+    }
+    _voteRequests.clear();
+    for (final cooldown in _voteCooldowns.values) {
+      cooldown.timer.cancel();
+    }
+    _voteCooldowns.clear();
+  }
+
+  void _startVoteCooldown(int postId, Duration? retryAfter) {
+    final wait = retryAfter ?? const Duration(seconds: 30);
+    final seconds = (wait.inMicroseconds / Duration.microsecondsPerSecond)
+        .ceil();
+    if (seconds <= 0) return;
+    final timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (timer.tick >= seconds) {
+        timer.cancel();
+        _voteCooldowns.remove(postId);
+      }
+      notifyListeners();
+    });
+    _voteCooldowns[postId] = (timer: timer, seconds: seconds);
+  }
+
+  int? voteRetrySeconds(int postId) {
+    final cooldown = _voteCooldowns[postId];
+    return cooldown == null ? null : cooldown.seconds - cooldown.timer.tick;
+  }
+
+  bool voteBusy(int postId) => _voteRequests.containsKey(postId);
+  Exception? voteError(int postId) => _voteErrors[postId];
+
+  bool isOwnPost(NodeLocTopicPost post) =>
+      post.authorId != null && post.authorId == _service.session?.scope.userId;
+
+  bool canToggleVote(NodeLocTopicPost post) =>
+      signedIn &&
+      !isOwnPost(post) &&
+      permissions.allowVoteRequest &&
+      _actionError?.statusCode != 401 &&
+      !_rejectedVotes.contains(post.id) &&
+      !_voteCooldowns.containsKey(post.id) &&
+      NodeLocVoteDirection.supports(post.vote?.viewerVote) &&
+      !voteUnconfirmed(post.id) &&
+      !voteBusy(post.id);
+
+  bool voteUnconfirmed(int postId) {
+    final error = _voteErrors[postId];
+    return error != null &&
+        (error is! NodeLocApiException || error.statusCode >= 500);
+  }
+
+  Future<NodeLocVoteReputation?> toggleVote(
+    NodeLocTopicPost post,
+    NodeLocVoteDirection direction,
+  ) async {
+    final session = _service.session;
+    final postId = post.id;
+    if (session == null ||
+        !canToggleVote(post) ||
+        _detail?.posts.contains(post) != true) {
+      return null;
+    }
+    final identity = _identity;
+    final scope = session.scope;
+    final request = (token: CancelToken(), done: Completer<void>());
+    _voteRequests[postId] = request;
+    bool current() =>
+        identical(identity, _identity) && session.isCurrent(scope);
+    _voteErrors.remove(postId);
+    NodeLocApiException? rejection;
+    try {
+      final write = _service.setVote(
+        postId: postId,
+        value: post.vote!.viewerVote == direction.value ? 0 : direction.value,
+        scope: scope,
+        cancelToken: request.token,
+      );
+      notifyListeners();
+      final result = await write;
+      if (!current()) return null;
+      final actual = result.vote;
+      if (isLoadingMore) _votesDuringPagination[postId] = actual;
+      final latest = _detail!.posts.firstWhere((item) => item.id == postId);
+      _detail = _detail!.appendReply(latest.withViewerState(vote: actual));
+      return result.reputation;
+    } on Exception catch (error) {
+      if (!session.isCurrent(scope) || _voteRequests[postId] != request) {
+        return null;
+      }
+      if (error is NodeLocApiException && error.statusCode == 429) {
+        _startVoteCooldown(postId, error.retryAfter);
+        return null;
+      }
+      if (!current() && !(_isLoading && _actionError != null)) return null;
+      if (error is NodeLocApiException &&
+          (error.statusCode == 401 || error.statusCode == 403)) {
+        _rejectedVotes.add(postId);
+        if (current()) {
+          rejection = error;
+        } else if (error.statusCode == 401) {
+          _actionError = error;
+        }
+      } else if (current()) {
+        _voteErrors[postId] = error;
+      }
+    } finally {
+      if (_voteRequests[postId] == request) _voteRequests.remove(postId);
+      request.done.complete();
+      if (current()) notifyListeners();
+    }
+    if (rejection != null) {
+      await handleActionRejection(rejection, requestIdentity: identity);
+    }
+    return null;
   }
 
   Future<void> toggleBookmark(NodeLocTopicPost post) async {
@@ -159,7 +292,9 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       _unconfirmed.remove(postId);
       if (isLoadingMore) _confirmedDuringPagination[postId] = actual;
       final latest = _detail!.posts.firstWhere((item) => item.id == postId);
-      _detail = _detail!.appendReply(latest.withBookmark(actual));
+      _detail = _detail!.appendReply(
+        latest.withViewerState(bookmarked: actual),
+      );
     } on Exception catch (error) {
       if (!current()) return;
       _bookmarkErrors[postId] = error;
@@ -205,7 +340,8 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   Future<void> _refresh({NodeLocApiException? actionError}) async {
     flushReading();
-    _clearBookmarks();
+    if (actionError == null) _rejectedVotes.clear();
+    _clearPostState();
     _request?.cancel();
     _pageLoad = null;
     final request = _request = CancelToken();
@@ -219,14 +355,16 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _detail = null;
     _error = null;
     _loadMoreError = null;
-    _actionError = actionError;
+    if (actionError == null || _actionError?.statusCode != 401) {
+      _actionError = actionError;
+    }
     _isLoading = true;
     _isMerged = false;
     _mergedPostNumber = null;
-    final pending = pendingBookmarkWrites;
+    final pending = _pendingPostWrites;
     notifyListeners();
     try {
-      if (pending != null) await pending;
+      if (pending.isNotEmpty) await Future.wait(pending);
       var targetId = topicId;
       final visited = <int>{topicId};
       while (isCurrent()) {
@@ -296,6 +434,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       _detail = _detail!.append(
         page,
         confirmedBookmarks: _confirmedDuringPagination,
+        confirmedVotes: _votesDuringPagination,
       );
       for (final post in page.posts) {
         _postCursors[post.id] = after;
@@ -308,7 +447,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
               error.statusCode == 404)) {
         // 读取被拒绝后立即撤销旧正文和权限，由用户重试重新确认访问。
         _identity = Object();
-        _clearBookmarks();
+        _clearPostState();
         _pageLoad = null;
         _detail = null;
         _error = error;
@@ -319,6 +458,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     } finally {
       if (isCurrent()) {
         _confirmedDuringPagination.clear();
+        _votesDuringPagination.clear();
         _request = null;
         notifyListeners();
       }
@@ -343,6 +483,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   void _onSessionChanged() {
     _finishReading();
+    _resetVotes(cancelWrites: true);
     unawaited(refresh());
   }
 
@@ -350,7 +491,8 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   void dispose() {
     _finishReading();
     _service.session?.removeListener(_onSessionChanged);
-    _clearBookmarks();
+    _resetVotes(cancelWrites: false);
+    _clearPostState();
     _identity = Object();
     _request?.cancel();
     _request = null;
