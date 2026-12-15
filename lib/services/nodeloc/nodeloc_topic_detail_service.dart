@@ -70,6 +70,27 @@ final class NodeLocTopicDetailService {
     return (vote: vote, reputation: reputation);
   }
 
+  Future<void> setAccepted({
+    required int postId,
+    required bool accepted,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+  }) async {
+    if (session == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    session!.requireCurrent(scope);
+    if (postId <= 0) throw ArgumentError.value(postId, 'postId');
+    await _transport.requestJson(
+      'PUT',
+      'posts/$postId/accepted',
+      body: {'accepted': accepted},
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 204,
+    );
+  }
+
   Future<bool> readBookmark({
     required int topicId,
     required int postId,

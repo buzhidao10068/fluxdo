@@ -373,6 +373,7 @@
   "nodeLoc_voteUnavailable": "暫時無法投票",
   "nodeLoc_voteFailed": "未能更新投票狀態",
   "nodeLoc_voteUnconfirmed": "尚未確認投票結果，請重新整理後再試",
+  "nodeLoc_answerUnconfirmed": "暫時未能確認採納狀態，請重新整理主題後再試",
   "nodeLoc_topicNotFound": "找不到主題",
   "nodeLoc_topicLoadFailed": "主題載入失敗",
   "nodeLoc_jumpToPost": "跳轉至樓層",

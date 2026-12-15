@@ -601,6 +601,8 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                 final unconfirmed = controller.bookmarkUnconfirmed(post.id);
                 final vote = controller.signedIn ? post.vote : null;
                 final canVote = vote != null && controller.canToggleVote(post);
+                final accepted = detail.answer?.matches(post) == true;
+                final canManageAnswer = controller.canManageAnswer(post);
                 return Padding(
                   key: ValueKey(post.id),
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -628,12 +630,40 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                             ],
                           ),
                         ),
-                      if (canReply || bookmarked != null || vote != null)
+                      if (canReply ||
+                          bookmarked != null ||
+                          vote != null ||
+                          accepted ||
+                          canManageAnswer)
                         Align(
                           alignment: AlignmentDirectional.centerEnd,
                           child: Wrap(
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              if (canManageAnswer)
+                                IconButton(
+                                  onPressed: controller.answerBusy
+                                      ? null
+                                      : () => controller.setAccepted(
+                                          post,
+                                          accepted: !accepted,
+                                        ),
+                                  tooltip: accepted
+                                      ? context.l10n.post_unacceptSolution
+                                      : context.l10n.post_acceptSolution,
+                                  icon: Icon(
+                                    Symbols.check_circle_rounded,
+                                    fill: accepted ? 1 : 0,
+                                  ),
+                                )
+                              else if (accepted)
+                                Tooltip(
+                                  message: context.l10n.post_solutionAccepted,
+                                  child: const Icon(
+                                    Symbols.check_circle_rounded,
+                                    fill: 1,
+                                  ),
+                                ),
                               if (vote != null)
                                 for (final direction
                                     in NodeLocVoteDirection.values)
@@ -676,6 +706,13 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                                 ),
                             ],
                           ),
+                        ),
+                      if (controller.answerError(post.id) case final error?)
+                        Text(
+                          [
+                            context.l10n.nodeLoc_answerUnconfirmed,
+                            if (error is NodeLocApiException) ?error.message,
+                          ].join('\n'),
                         ),
                       if (controller.voteRetrySeconds(post.id)
                           case final seconds?)

@@ -278,6 +278,7 @@
   "nodeLoc_voteUnavailable": "Voting unavailable",
   "nodeLoc_voteFailed": "Could not update your vote",
   "nodeLoc_voteUnconfirmed": "Could not confirm your vote. Refresh before trying again.",
+  "nodeLoc_answerUnconfirmed": "Could not confirm the accepted answer. Refresh the topic before trying again.",
   "nodeLoc_topicNotFound": "Topic not found",
   "nodeLoc_topicLoadFailed": "Could not load topic",
   "nodeLoc_jumpToPost": "Jump to post",

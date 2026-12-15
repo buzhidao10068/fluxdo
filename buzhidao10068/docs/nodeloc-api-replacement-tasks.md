@@ -479,6 +479,14 @@ NodeLoc 是应用固定的默认社区站点；不提供站点切换，也不保
 - **范围**：`PUT /posts/{id}/accepted` 用布尔 `accepted` 管理采纳状态；只在主题作者/有权限用户的服务端能力确认后显示操作。
 - **验收**：采纳与取消采纳按服务端结果更新；普通读者不能因前端隐藏而被假设有权限；不与旧插件 solution 端点的状态模型混用。
 
+验收状态
+
+- [x] [官方路由](https://docs.nodeloc.com/api-reference/v1/routes/publishing.md)规定登录后 `PUT /posts/{id}/accepted`，请求体 `accepted` 为布尔值，成功返回 `204`。`NodeLocTopicDetailService` 使用帖子 ID 提交，成功后控制器回读当前主题详情，保留已加载楼层和分页游标。
+- [x] 详情页和控制器共同检查当前会话与 `topic.can_accept == true`。仅允许普通回复，已有答案时只允许取消该答案。普通读者只看标记。权限缺失或答案无法定位时隐藏操作，写入或回读不确定时提示刷新。`401/403` 后刷新权限并停用采纳操作。
+- [x] `test/services/nodeloc/nodeloc_accepted_answer_test.dart` 和 `test/widgets/nodeloc_accepted_answer_test.dart` 使用模拟响应覆盖采纳、取消、拒绝写入、重复提交、分页竞态、退出登录及只读标记。
+- [x] **网页主题作者采纳与取消已确认**。对 `PUT /api/v1/posts/1108605/accepted` 依次提交 `{"accepted":true}` 和 `{"accepted":false}`，均返回 `204 No Content`。三次详情的 `topic.can_accept` 均为 `true`。`topic.accepted_answer` 从 `null` 变为包含 `post_id=1108605`、`post_number=2`、`username`、`accepted_by=author` 和 `reputation_awarded=0` 的对象，取消后恢复为 `null`。客户端同时核对帖子 ID 和楼层号，字段缺失或不匹配时不提供取消操作。
+- [ ] **客户端待验收**。真机验证推延。
+
 ### F-36 · 主题投票和选项投票
 
 - **依赖**：`F-11`、`F-19`。

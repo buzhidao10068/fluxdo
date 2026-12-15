@@ -407,6 +407,7 @@
   "nodeLoc_voteUnavailable": "暂不可投票",
   "nodeLoc_voteFailed": "未能更新投票状态",
   "nodeLoc_voteUnconfirmed": "投票结果尚未确认，请刷新后再试",
+  "nodeLoc_answerUnconfirmed": "暂时无法确认采纳状态，请刷新主题后再试",
   "nodeLoc_topicNotFound": "主题不存在",
   "nodeLoc_topicLoadFailed": "主题加载失败",
   "nodeLoc_jumpToPost": "跳转到楼层",

@@ -39,6 +39,9 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   final _voteErrors = <int, Exception>{};
   final _rejectedVotes = <int>{};
   final _voteCooldowns = <int, ({Timer timer, int seconds})>{};
+  ({CancelToken token, Completer<void> done})? _answerRequest;
+  ({int postId, Exception error})? _answerError;
+  bool _answerRejected = false;
   NodeLocTopicReadProgress? _reading;
   final _finishingReads = <Future<void>>{};
 
@@ -98,6 +101,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   List<Future<void>> get _pendingPostWrites => [
     ?pendingBookmarkWrites,
+    ?_answerRequest?.done.future,
     for (final request in _voteRequests.values) request.done.future,
   ];
 
@@ -123,6 +127,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _confirmedDuringPagination.clear();
     _votesDuringPagination.clear();
     _voteErrors.clear();
+    _answerError = null;
   }
 
   void _resetVotes({required bool cancelWrites}) {
@@ -246,6 +251,88 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     return null;
   }
 
+  bool get answerBusy => _answerRequest != null;
+
+  Exception? answerError(int postId) =>
+      _answerError?.postId == postId ? _answerError?.error : null;
+
+  bool canManageAnswer(NodeLocTopicPost post) {
+    final answer = _detail?.answer;
+    return signedIn &&
+        !_answerRejected &&
+        _answerError == null &&
+        _actionError?.statusCode != 401 &&
+        post.answerCandidate &&
+        answer != null &&
+        answer.canAccept &&
+        (!answer.hasAnswer || answer.matches(post));
+  }
+
+  Future<void> setAccepted(
+    NodeLocTopicPost post, {
+    required bool accepted,
+  }) async {
+    final session = _service.session;
+    final detail = _detail;
+    if (session == null ||
+        detail == null ||
+        answerBusy ||
+        !canManageAnswer(post) ||
+        !detail.posts.contains(post) ||
+        detail.answer!.matches(post) == accepted) {
+      return;
+    }
+    final identity = _identity;
+    final scope = session.scope;
+    final request = (token: CancelToken(), done: Completer<void>());
+    _answerRequest = request;
+    bool current() =>
+        identical(identity, _identity) && session.isCurrent(scope);
+    NodeLocApiException? rejection;
+    try {
+      final write = _service.setAccepted(
+        postId: post.id,
+        accepted: accepted,
+        scope: scope,
+        cancelToken: request.token,
+      );
+      notifyListeners();
+      await write;
+      if (!current()) return;
+      final fresh = await _service.detail(
+        detail.topic.id,
+        limit: 1,
+        scope: scope,
+        cancelToken: request.token,
+      );
+      if (!current()) return;
+      final answer = fresh.answer;
+      if (answer == null) throw const FormatException('无法确认采纳状态');
+      _detail = _detail!.withAnswer(answer);
+    } on Exception catch (error) {
+      if (!session.isCurrent(scope) || _answerRequest != request) return;
+      if (!current() && !(_isLoading && _actionError != null)) return;
+      if (error is NodeLocApiException &&
+          (error.statusCode == 401 || error.statusCode == 403)) {
+        _answerRejected = true;
+        if (current()) {
+          rejection = error;
+        } else if (error.statusCode == 401) {
+          _actionError = error;
+        }
+      } else if (current()) {
+        _answerError = (postId: post.id, error: error);
+      }
+    } finally {
+      if (_answerRequest == request) _answerRequest = null;
+      request.done.complete();
+      if (current()) notifyListeners();
+    }
+    if (rejection != null) {
+      await handleActionRejection(rejection, requestIdentity: identity);
+    }
+  }
+
   Future<void> toggleBookmark(NodeLocTopicPost post) async {
     final session = _service.session;
     final detail = _detail;
@@ -340,7 +427,10 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   Future<void> _refresh({NodeLocApiException? actionError}) async {
     flushReading();
-    if (actionError == null) _rejectedVotes.clear();
+    if (actionError == null) {
+      _rejectedVotes.clear();
+      _answerRejected = false;
+    }
     _clearPostState();
     _request?.cancel();
     _pageLoad = null;
@@ -431,11 +521,21 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
       if (page.nextAfter != null && page.nextAfter! <= after) {
         throw const FormatException('NodeLoc 楼层分页游标未前进');
       }
+      final latestAnswer = _detail!.answer;
       _detail = _detail!.append(
         page,
         confirmedBookmarks: _confirmedDuringPagination,
         confirmedVotes: _votesDuringPagination,
       );
+      if (latestAnswer != null && !identical(previous.answer, latestAnswer)) {
+        _detail = _detail!.withAnswer(
+          NodeLocAnswer(
+            latestAnswer.canAccept && page.answer?.canAccept == true,
+            postId: latestAnswer.postId,
+            postNumber: latestAnswer.postNumber,
+          ),
+        );
+      }
       for (final post in page.posts) {
         _postCursors[post.id] = after;
       }
@@ -484,6 +584,8 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   void _onSessionChanged() {
     _finishReading();
     _resetVotes(cancelWrites: true);
+    _answerRequest?.token.cancel();
+    _answerRequest = null;
     unawaited(refresh());
   }
 

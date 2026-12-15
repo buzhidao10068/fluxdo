@@ -8,12 +8,22 @@ final class NodeLocTopicDetail {
     required this.posts,
     required this.permissions,
     required this.nextAfter,
+    this.answer,
   });
 
   final NodeLocTopic topic;
   final List<NodeLocTopicPost> posts;
   final NodeLocTopicPermissions permissions;
   final int? nextAfter;
+  final NodeLocAnswer? answer;
+
+  NodeLocTopicDetail withAnswer(NodeLocAnswer answer) => NodeLocTopicDetail(
+    topic: topic,
+    posts: posts,
+    permissions: permissions,
+    nextAfter: nextAfter,
+    answer: answer,
+  );
 
   NodeLocTopicDetail append(
     NodeLocTopicDetail page, {
@@ -36,6 +46,7 @@ final class NodeLocTopicDetail {
       ),
       permissions: page.permissions,
       nextAfter: page.nextAfter,
+      answer: page.answer,
     );
   }
 
@@ -50,6 +61,7 @@ final class NodeLocTopicDetail {
       ),
       permissions: permissions,
       nextAfter: nextAfter,
+      answer: answer,
     );
   }
 
@@ -69,14 +81,41 @@ final class NodeLocTopicDetail {
     for (final post in json['posts'] as List) {
       posts.add(NodeLocTopicPost.fromJson(post));
     }
+    final topic = json['topic'] as Map<String, dynamic>;
     return NodeLocTopicDetail(
-      topic: NodeLocTopic.fromJson(json['topic'] as Map<String, dynamic>),
+      topic: NodeLocTopic.fromJson(topic),
+      answer: NodeLocAnswer.parse(topic),
       posts: List.unmodifiable(posts),
       permissions: NodeLocTopicPermissions.fromJson(
         permissions as Map<String, dynamic>? ?? const {},
       ),
       nextAfter: nextAfter as int?,
     );
+  }
+}
+
+final class NodeLocAnswer {
+  const NodeLocAnswer(this.canAccept, {this.postId, this.postNumber});
+
+  final bool canAccept;
+  final int? postId;
+  final int? postNumber;
+
+  bool get hasAnswer => postId != null;
+
+  bool matches(NodeLocTopicPost post) =>
+      postId == post.id && postNumber == post.postNumber;
+
+  static NodeLocAnswer? parse(Map<String, dynamic> topic) {
+    if (!topic.containsKey('accepted_answer')) return null;
+    final allowed = topic['can_accept'] == true;
+    final answer = topic['accepted_answer'];
+    if (answer == null) return NodeLocAnswer(allowed);
+    if (answer case {'post_id': int id, 'post_number': int number}
+        when id > 0 && number > 1) {
+      return NodeLocAnswer(allowed, postId: id, postNumber: number);
+    }
+    return null;
   }
 }
 
@@ -113,6 +152,7 @@ final class NodeLocTopicPost {
     required this.id,
     required this.postNumber,
     required this.html,
+    this.answerCandidate = false,
     this.viewerBookmarked,
     this.vote,
     this.replyToPostNumber,
@@ -126,6 +166,7 @@ final class NodeLocTopicPost {
   final int id;
   final int postNumber;
   final String html;
+  final bool answerCandidate;
   final bool? viewerBookmarked;
   final NodeLocPostVote? vote;
   final int? replyToPostNumber;
@@ -140,6 +181,7 @@ final class NodeLocTopicPost {
         id: id,
         postNumber: postNumber,
         html: html,
+        answerCandidate: answerCandidate,
         viewerBookmarked: bookmarked ?? viewerBookmarked,
         vote: this.vote == null ? null : vote ?? this.vote,
         replyToPostNumber: replyToPostNumber,
@@ -167,16 +209,22 @@ final class NodeLocTopicPost {
         (json['author_title'] != null && json['author_title'] is! String)) {
       throw const FormatException('NodeLoc 帖子详情格式无效');
     }
-    final showVote =
+    final actionable =
         json['kind'] == 'post' &&
         json['deleted'] != true &&
         json['hidden'] != true &&
-        json['locked'] != true &&
+        json['locked'] != true;
+    final showVote =
+        actionable &&
         (!json.containsKey('can_vote') || json['can_vote'] == true);
     return NodeLocTopicPost(
       id: json['id'] as int,
       postNumber: json['post_number'] as int,
       html: json['html'] as String,
+      answerCandidate:
+          actionable &&
+          (json['post_number'] as int) > 1 &&
+          (!json.containsKey('can_accept') || json['can_accept'] == true),
       vote: showVote ? parseNodeLocPostVote(json) : null,
       viewerBookmarked: json['viewer_bookmarked'] is bool
           ? json['viewer_bookmarked'] as bool
