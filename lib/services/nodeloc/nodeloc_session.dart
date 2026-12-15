@@ -33,6 +33,7 @@ final class NodeLocSession extends ChangeNotifier {
 
   final NodeLocSiteConfig site;
   final notificationReadCooldown = NodeLocReadCooldown();
+  final historyCooldown = NodeLocReadCooldown();
   late NodeLocSessionScope _scope;
   String? _bearerToken;
   bool _disposed = false;
@@ -108,6 +109,7 @@ final class NodeLocSession extends ChangeNotifier {
   @override
   void dispose() {
     notificationReadCooldown.dispose();
+    historyCooldown.dispose();
     super.dispose();
     _disposed = true;
     _bearerToken = null;

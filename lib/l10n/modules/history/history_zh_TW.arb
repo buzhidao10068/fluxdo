@@ -1,6 +1,12 @@
 {
   "@@locale": "zh_TW",
   "browsingHistory_empty": "暫無瀏覽歷史",
+  "browsingHistory_paused": "已暫停記錄瀏覽歷史，可在帳號設定中恢復。",
+  "browsingHistory_retention": "帳號瀏覽歷史保留 {days} 天",
+  "browsingHistory_unavailable": "此內容無法使用",
+  "browsingHistory_more": "載入更多歷史紀錄",
+  "browsingHistory_deleteConfirm": "確定刪除這筆瀏覽紀錄嗎？",
+  "browsingHistory_clearConfirm": "確定清空此帳號的所有瀏覽歷史嗎？",
   "browsingHistory_emptySearchHint": "輸入關鍵詞搜尋瀏覽歷史",
   "browsingHistory_searchHint": "在瀏覽歷史中搜尋...",
   "browsingHistory_title": "瀏覽歷史",

@@ -1,6 +1,12 @@
 {
   "@@locale": "en",
   "browsingHistory_empty": "No browsing history",
+  "browsingHistory_paused": "Browsing history is paused. You can resume it in account settings.",
+  "browsingHistory_retention": "Your account keeps browsing history for {days} days",
+  "browsingHistory_unavailable": "Content unavailable",
+  "browsingHistory_more": "Load more history",
+  "browsingHistory_deleteConfirm": "Delete this history entry?",
+  "browsingHistory_clearConfirm": "Clear all browsing history for this account?",
   "browsingHistory_emptySearchHint": "Enter keywords to search history",
   "browsingHistory_searchHint": "Search browsing history...",
   "browsingHistory_title": "Browsing History",

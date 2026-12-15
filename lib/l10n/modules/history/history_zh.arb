@@ -1,6 +1,17 @@
 {
   "@@locale": "zh",
   "browsingHistory_empty": "暂无浏览历史",
+  "browsingHistory_paused": "已暂停记录浏览历史，可在账号设置中恢复。",
+  "browsingHistory_retention": "账号浏览历史保留 {days} 天",
+  "@browsingHistory_retention": {
+    "placeholders": {
+      "days": {"type": "int"}
+    }
+  },
+  "browsingHistory_unavailable": "此内容不可用",
+  "browsingHistory_more": "加载更多历史记录",
+  "browsingHistory_deleteConfirm": "确定删除这条浏览记录吗？",
+  "browsingHistory_clearConfirm": "确定清空此账号的全部浏览历史吗？",
   "browsingHistory_emptySearchHint": "输入关键词搜索浏览历史",
   "browsingHistory_searchHint": "在浏览历史中搜索...",
   "browsingHistory_title": "浏览历史",

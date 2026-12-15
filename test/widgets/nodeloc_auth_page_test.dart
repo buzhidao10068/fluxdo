@@ -91,7 +91,13 @@ void main() {
     expect(find.text('alice'), findsOneWidget);
     expect(find.text('编辑资料'), findsOneWidget);
     expect(find.text('我的收藏'), findsOneWidget);
+    expect(find.text('浏览历史'), findsOneWidget);
     expect(adapter.requests.single.uri.path, '/api/v1/auth/app/exchange');
+    adapter.respond = (_) => authReply({'items': []});
+    await tester.tap(find.text('浏览历史'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.path, '/api/v1/history');
+    expect(find.text('暂无浏览历史'), findsOneWidget);
   });
 
   testWidgets('取消网页登录保持表单可用且不发出请求', (tester) async {
@@ -102,6 +108,7 @@ void main() {
     expect(adapter.requests, isEmpty);
     expect(find.text('编辑资料'), findsNothing);
     expect(find.text('我的收藏'), findsNothing);
+    expect(find.text('浏览历史'), findsNothing);
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNotNull,
