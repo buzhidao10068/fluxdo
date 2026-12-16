@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/nodeloc_topic_detail.dart';
 import '../../models/nodeloc_reply.dart';
 import 'nodeloc_api_exception.dart';
+import 'nodeloc_polls_controller.dart';
 import 'nodeloc_topic_detail_service.dart';
 import 'nodeloc_topic_read_progress.dart';
 
@@ -30,6 +31,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool _isMerged = false;
   int? _mergedPostNumber;
   final _postCursors = <int, int>{};
+  final _polls = <int, NodeLocPollsController>{};
   final _bookmarkRequests = <int, CancelToken>{};
   final _bookmarkErrors = <int, Exception>{};
   final _unconfirmed = <int>{};
@@ -58,6 +60,20 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool get isMerged => _isMerged;
   int? get mergedPostNumber => _mergedPostNumber;
   bool get signedIn => _service.session?.scope.userId != null;
+
+  NodeLocPollsController pollsFor(int postId) => _polls.putIfAbsent(
+    postId,
+    () => NodeLocPollsController(
+      _service,
+      postId,
+      requestIdentity: _identity,
+      isRejected: _rejectedVotes.contains,
+      onActionRejection: (postId, error, identity) async {
+        _rejectedVotes.add(postId);
+        await handleActionRejection(error, requestIdentity: identity);
+      },
+    ),
+  );
 
   void observeReading(
     NodeLocTopicDetail visibleDetail,
@@ -101,6 +117,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   List<Future<void>> get _pendingPostWrites => [
     ?pendingBookmarkWrites,
+    for (final polls in _polls.values) ...polls.pending,
     ?_answerRequest?.done.future,
     for (final request in _voteRequests.values) request.done.future,
   ];
@@ -117,6 +134,10 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   bool bookmarkUnconfirmed(int postId) => _unconfirmed.contains(postId);
 
   void _clearPostState() {
+    for (final polls in _polls.values) {
+      polls.dispose();
+    }
+    _polls.clear();
     for (final request in _bookmarkRequests.values) {
       request.cancel();
     }
@@ -427,6 +448,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   Future<void> _refresh({NodeLocApiException? actionError}) async {
     flushReading();
+    final pending = _pendingPostWrites;
     if (actionError == null) {
       _rejectedVotes.clear();
       _answerRejected = false;
@@ -451,7 +473,6 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _isLoading = true;
     _isMerged = false;
     _mergedPostNumber = null;
-    final pending = _pendingPostWrites;
     notifyListeners();
     try {
       if (pending.isNotEmpty) await Future.wait(pending);
@@ -583,6 +604,9 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
 
   void _onSessionChanged() {
     _finishReading();
+    for (final polls in _polls.values) {
+      polls.cancelWrites();
+    }
     _resetVotes(cancelWrites: true);
     _answerRequest?.token.cancel();
     _answerRequest = null;

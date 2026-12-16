@@ -112,12 +112,14 @@ class NodeLocPostContent extends StatefulWidget {
     required this.site,
     required this.images,
     this.videos,
+    this.pollBuilder,
   });
 
   final String html;
   final NodeLocSiteConfig site;
   final NodeLocImages images;
   final NodeLocVideosService? videos;
+  final PollBuilder? pollBuilder;
 
   @override
   State<NodeLocPostContent> createState() => _NodeLocPostContentState();
@@ -153,6 +155,9 @@ class _NodeLocPostContentState extends State<NodeLocPostContent> {
     _fallback = null;
     _nodes = null;
     final fragment = html.parseFragment(widget.html);
+    for (final poll in fragment.querySelectorAll('div.poll[data-poll]')) {
+      poll.attributes['data-poll-name'] = poll.attributes['data-poll']!;
+    }
     for (final video in fragment.querySelectorAll(
       'div.video-embed[data-provider="upload"]',
     )) {
@@ -278,6 +283,7 @@ class _NodeLocPostContentState extends State<NodeLocPostContent> {
       parsedNodes: _nodes,
       selectionEnabled: false,
       linkHandler: _open,
+      pollBuilder: widget.pollBuilder,
       imageContentBuilder: _image,
       emojiImageBuilder: _emoji,
     );

@@ -153,6 +153,7 @@ final class NodeLocTopicPost {
     required this.postNumber,
     required this.html,
     this.answerCandidate = false,
+    this.pollActionable = false,
     this.viewerBookmarked,
     this.vote,
     this.replyToPostNumber,
@@ -167,6 +168,7 @@ final class NodeLocTopicPost {
   final int postNumber;
   final String html;
   final bool answerCandidate;
+  final bool pollActionable;
   final bool? viewerBookmarked;
   final NodeLocPostVote? vote;
   final int? replyToPostNumber;
@@ -182,6 +184,7 @@ final class NodeLocTopicPost {
         postNumber: postNumber,
         html: html,
         answerCandidate: answerCandidate,
+        pollActionable: pollActionable,
         viewerBookmarked: bookmarked ?? viewerBookmarked,
         vote: this.vote == null ? null : vote ?? this.vote,
         replyToPostNumber: replyToPostNumber,
@@ -221,6 +224,7 @@ final class NodeLocTopicPost {
       id: json['id'] as int,
       postNumber: json['post_number'] as int,
       html: json['html'] as String,
+      pollActionable: actionable,
       answerCandidate:
           actionable &&
           (json['post_number'] as int) > 1 &&

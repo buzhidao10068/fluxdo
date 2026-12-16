@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../models/nodeloc_poll.dart';
 import '../../models/nodeloc_topic_detail.dart';
 import 'nodeloc_api_transport.dart';
 import 'nodeloc_bookmarks_service.dart';
@@ -68,6 +69,66 @@ final class NodeLocTopicDetailService {
       reputation = (counted: counted, reason: reason is String ? reason : null);
     }
     return (vote: vote, reputation: reputation);
+  }
+
+  Future<Map<String, NodeLocPoll>> getPostPolls({
+    required int postId,
+    NodeLocSessionScope? scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (postId <= 0) throw ArgumentError.value(postId, 'postId');
+    final response = await _transport.requestJson(
+      'GET',
+      'posts/$postId/polls',
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 200,
+    );
+    if (response case {'polls': List<dynamic> polls}) {
+      final result = <String, NodeLocPoll>{};
+      final ids = <int>{};
+      for (final poll in polls.map(NodeLocPoll.fromJson)) {
+        if (poll.postId != postId ||
+            !ids.add(poll.id) ||
+            result.containsKey(poll.name)) {
+          throw const FormatException('NodeLoc 投票所属帖子或标识无效');
+        }
+        result[poll.name] = poll;
+      }
+      return Map.unmodifiable(result);
+    }
+    throw const FormatException('NodeLoc 帖子投票列表格式无效');
+  }
+
+  Future<NodeLocPoll> setPollVotes({
+    required int pollId,
+    required List<int> optionIds,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+  }) async {
+    if (session == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    session!.requireCurrent(scope);
+    if (pollId <= 0) throw ArgumentError.value(pollId, 'pollId');
+    if (optionIds.isEmpty ||
+        optionIds.any((id) => id <= 0) ||
+        optionIds.toSet().length != optionIds.length) {
+      throw ArgumentError.value(optionIds, 'optionIds');
+    }
+    final response = await _transport.requestJson(
+      'PUT',
+      'polls/$pollId/votes',
+      body: {'option_ids': optionIds},
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 200,
+    );
+    if (response case {'poll': final value}) {
+      final poll = NodeLocPoll.fromJson(value);
+      if (poll.id == pollId) return poll;
+    }
+    throw const FormatException('NodeLoc 投票响应与请求不一致');
   }
 
   Future<void> setAccepted({

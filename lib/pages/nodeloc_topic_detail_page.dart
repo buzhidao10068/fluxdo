@@ -20,6 +20,7 @@ import '../services/nodeloc/nodeloc_topic_detail_service.dart';
 import '../services/nodeloc/nodeloc_videos_service.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
+import '../widgets/nodeloc/nodeloc_poll_widget.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
 import 'nodeloc_reply_page.dart';
@@ -759,6 +760,15 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                         ),
                       NodeLocPostContent(
                         html: post.html,
+                        pollBuilder: (context, node) => NodeLocPollWidget(
+                          controller: controller.pollsFor(post.id),
+                          name: node.pollName,
+                          title: node.title,
+                          enabled:
+                              post.pollActionable &&
+                              !detail.topic.closed &&
+                              controller.actionError?.statusCode != 401,
+                        ),
                         images: widget.images,
                         videos: widget.videos,
                         site: widget.site,
