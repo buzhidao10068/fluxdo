@@ -24,6 +24,7 @@ import '../widgets/nodeloc/nodeloc_poll_widget.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
 import 'nodeloc_reply_page.dart';
+import 'nodeloc_post_management_page.dart';
 import 'nodeloc_user_profile_page.dart';
 
 /// 以主题 ID 加载 NodeLoc 主题、首批帖子和当前会话权限。
@@ -136,6 +137,32 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     }
   }
 
+  Future<void> _manage(NodeLocTopicPost post) async {
+    final controller = _controller!;
+    final transport = _transport!;
+    final identity = controller.identity;
+    final scope = transport.session?.scope;
+    final changed = await Navigator.of(context).push<bool>(
+      InteractionPageRoute(
+        builder: (_) => NodeLocPostManagementPage(
+          post: post,
+          transport: transport,
+          trackWrite: controller.trackManagementWrite,
+          onRejected: (error) => controller.handleActionRejection(
+            error,
+            requestIdentity: identity,
+          ),
+        ),
+      ),
+    );
+    if (changed == true &&
+        mounted &&
+        identical(controller, _controller) &&
+        (scope == null || transport.session!.isCurrent(scope))) {
+      await controller.refresh();
+    }
+  }
+
   @override
   void dispose() {
     _closeController();
@@ -221,6 +248,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     initialPostNumber: widget.initialPostNumber,
                     createTransport: widget.createTransport,
                     onReply: _reply,
+                    onManage: _manage,
                   ),
           ),
         ),
@@ -265,6 +293,7 @@ class _TopicDetailContent extends StatefulWidget {
     this.initialPostNumber,
     this.createTransport,
     required this.onReply,
+    required this.onManage,
   });
 
   final NodeLocTopicDetail detail;
@@ -275,6 +304,7 @@ class _TopicDetailContent extends StatefulWidget {
   final int? initialPostNumber;
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
   final Future<void> Function({int? postNumber}) onReply;
+  final Future<void> Function(NodeLocTopicPost post) onManage;
 
   @override
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
@@ -631,83 +661,82 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                             ],
                           ),
                         ),
-                      if (canReply ||
-                          bookmarked != null ||
-                          vote != null ||
-                          accepted ||
-                          canManageAnswer)
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (canManageAnswer)
-                                IconButton(
-                                  onPressed: controller.answerBusy
-                                      ? null
-                                      : () => controller.setAccepted(
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton(
+                              onPressed: () => widget.onManage(post),
+                              child: Text(context.l10n.nodeLoc_postManagement),
+                            ),
+                            if (canManageAnswer)
+                              IconButton(
+                                onPressed: controller.answerBusy
+                                    ? null
+                                    : () => controller.setAccepted(
+                                        post,
+                                        accepted: !accepted,
+                                      ),
+                                tooltip: accepted
+                                    ? context.l10n.post_unacceptSolution
+                                    : context.l10n.post_acceptSolution,
+                                icon: Icon(
+                                  Symbols.check_circle_rounded,
+                                  fill: accepted ? 1 : 0,
+                                ),
+                              )
+                            else if (accepted)
+                              Tooltip(
+                                message: context.l10n.post_solutionAccepted,
+                                child: const Icon(
+                                  Symbols.check_circle_rounded,
+                                  fill: 1,
+                                ),
+                              ),
+                            if (vote != null)
+                              for (final direction
+                                  in NodeLocVoteDirection.values)
+                                _VoteButton(
+                                  vote: vote,
+                                  direction: direction,
+                                  ownPost: controller.isOwnPost(post),
+                                  onPressed: canVote
+                                      ? () => controller.toggleVote(
                                           post,
-                                          accepted: !accepted,
-                                        ),
-                                  tooltip: accepted
-                                      ? context.l10n.post_unacceptSolution
-                                      : context.l10n.post_acceptSolution,
-                                  icon: Icon(
-                                    Symbols.check_circle_rounded,
-                                    fill: accepted ? 1 : 0,
-                                  ),
-                                )
-                              else if (accepted)
-                                Tooltip(
-                                  message: context.l10n.post_solutionAccepted,
-                                  child: const Icon(
-                                    Symbols.check_circle_rounded,
-                                    fill: 1,
+                                          direction,
+                                        )
+                                      : null,
+                                ),
+                            if (bookmarked != null && !unconfirmed)
+                              IconButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => controller.toggleBookmark(post),
+                                tooltip: bookmarked
+                                    ? context.l10n.bookmark_nodeLocRemove
+                                    : context.l10n.bookmark_nodeLocAdd,
+                                icon: Icon(
+                                  bookmarked
+                                      ? Symbols.bookmark_rounded
+                                      : Symbols.bookmark_border_rounded,
+                                  fill: bookmarked ? 1 : 0,
+                                ),
+                              ),
+                            if (canReply)
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _reply(postNumber: post.postNumber),
+                                icon: const Icon(Symbols.reply_rounded),
+                                label: Text(
+                                  context.l10n.nodeLoc_replyPost(
+                                    post.postNumber,
                                   ),
                                 ),
-                              if (vote != null)
-                                for (final direction
-                                    in NodeLocVoteDirection.values)
-                                  _VoteButton(
-                                    vote: vote,
-                                    direction: direction,
-                                    ownPost: controller.isOwnPost(post),
-                                    onPressed: canVote
-                                        ? () => controller.toggleVote(
-                                            post,
-                                            direction,
-                                          )
-                                        : null,
-                                  ),
-                              if (bookmarked != null && !unconfirmed)
-                                IconButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => controller.toggleBookmark(post),
-                                  tooltip: bookmarked
-                                      ? context.l10n.bookmark_nodeLocRemove
-                                      : context.l10n.bookmark_nodeLocAdd,
-                                  icon: Icon(
-                                    bookmarked
-                                        ? Symbols.bookmark_rounded
-                                        : Symbols.bookmark_border_rounded,
-                                    fill: bookmarked ? 1 : 0,
-                                  ),
-                                ),
-                              if (canReply)
-                                TextButton.icon(
-                                  onPressed: () =>
-                                      _reply(postNumber: post.postNumber),
-                                  icon: const Icon(Symbols.reply_rounded),
-                                  label: Text(
-                                    context.l10n.nodeLoc_replyPost(
-                                      post.postNumber,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
+                      ),
                       if (controller.answerError(post.id) case final error?)
                         Text(
                           [

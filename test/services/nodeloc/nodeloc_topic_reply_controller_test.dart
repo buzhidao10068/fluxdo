@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/models/nodeloc_reply.dart';
 import 'package:fluxdo/models/nodeloc_topic_detail.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_api_exception.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
@@ -39,6 +40,103 @@ Map<String, Object?> _post(int id, int floor) => {
 };
 
 void main() {
+  const forbidden = NodeLocApiException(
+    statusCode: 403,
+    error: null,
+    retryAfter: null,
+    requestId: null,
+    responseBody: null,
+  );
+  for (final rejected in [false, true]) {
+    test('管理写入${rejected ? '被拒绝后刷新权限' : '成功后刷新详情'}等待网络完成', () async {
+      var reads = 0;
+      final transport = NodeLocApiTransport(
+        session: NodeLocSession(NodeLocSiteConfig.production),
+        acceptLanguage: 'zh',
+        adapter: _Adapter((_) async {
+          reads++;
+          return ResponseBody.fromString(
+            jsonEncode(_detail([_post(1, 1)], null)),
+            200,
+          );
+        }),
+      );
+      addTearDown(transport.close);
+      addTearDown(transport.session!.dispose);
+      final controller = NodeLocTopicDetailController(
+        NodeLocTopicDetailService(transport),
+        42,
+      );
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      final identity = controller.identity;
+      final network = Completer<void>();
+      controller.trackManagementWrite(network.future);
+      var finished = false;
+      final finishing = controller.finishWrites()!.then<void>((_) {
+        finished = true;
+      });
+      final refresh = controller.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, 1);
+      expect(finished, isFalse);
+      expect(controller.detail, isNull);
+      if (rejected) {
+        network.completeError(forbidden);
+      } else {
+        network.complete();
+      }
+      await finishing;
+      await refresh;
+      expect(reads, 2);
+      expect(finished, isTrue);
+      expect(controller.detail!.posts, hasLength(1));
+      // 旧页面的拒绝回调不能再次刷新已换过 identity 的详情。
+      await controller.handleActionRejection(
+        forbidden,
+        requestIdentity: identity,
+      );
+      expect(reads, 2);
+    });
+  }
+
+  test('管理网络被拒绝后的权限刷新不会等待自身错误处理', () async {
+    var reads = 0;
+    final transport = NodeLocApiTransport(
+      session: NodeLocSession(NodeLocSiteConfig.production),
+      acceptLanguage: 'zh',
+      adapter: _Adapter((_) async {
+        reads++;
+        return ResponseBody.fromString(
+          jsonEncode(_detail([_post(1, 1)], null)),
+          200,
+        );
+      }),
+    );
+    addTearDown(transport.close);
+    addTearDown(transport.session!.dispose);
+    final controller = NodeLocTopicDetailController(
+      NodeLocTopicDetailService(transport),
+      42,
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    final identity = controller.identity;
+    final network = Completer<void>();
+    controller.trackManagementWrite(network.future);
+    final handling = network.future.catchError((Object error) async {
+      await controller.handleActionRejection(
+        error as NodeLocApiException,
+        requestIdentity: identity,
+      );
+    });
+    network.completeError(forbidden);
+    await handling.timeout(const Duration(seconds: 2));
+    expect(reads, 2);
+    expect(controller.actionError?.statusCode, 403);
+    expect(controller.detail!.posts, hasLength(1));
+  });
+
   test('并发分页完成时保留新回复及原分页游标', () async {
     final page = Completer<ResponseBody>();
     late NodeLocApiTransport transport;

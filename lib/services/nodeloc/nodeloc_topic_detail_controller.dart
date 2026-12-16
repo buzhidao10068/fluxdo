@@ -115,7 +115,20 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     return writes.isEmpty ? null : Future.wait(writes);
   }
 
+  final _managementWrites = <Future<void>>{};
+
+  void trackManagementWrite(Future<void> write) {
+    // 跟踪网络请求的结束，不把页面的错误处理或刷新纳入等待链。
+    final settled = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _managementWrites.add(settled);
+    unawaited(settled.whenComplete(() => _managementWrites.remove(settled)));
+  }
+
   List<Future<void>> get _pendingPostWrites => [
+    ..._managementWrites,
     ?pendingBookmarkWrites,
     for (final polls in _polls.values) ...polls.pending,
     ?_answerRequest?.done.future,
