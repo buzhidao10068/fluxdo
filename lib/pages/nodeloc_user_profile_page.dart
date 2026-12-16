@@ -5,17 +5,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_user_profile.dart';
+import '../models/nodeloc_user_records.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_images.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_user_profile_controller.dart';
+import '../services/nodeloc/nodeloc_user_records_controller.dart';
 import '../services/nodeloc/nodeloc_users_service.dart';
 import '../utils/time_utils.dart';
 import '../widgets/common/app_bottom_sheet.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
+import '../widgets/nodeloc/nodeloc_user_records.dart';
 import 'nodeloc_node_detail_page.dart';
 
 /// 卡片和完整资料共用原生接口；退出弹层后才打开资料路由。
@@ -88,6 +91,8 @@ class _UserViewState extends State<_UserView> {
   NodeLocImages? _images;
   NodeLocUserProfileController? _controller;
   String? _language;
+  NodeLocUserRecordKind? _selectedRecords;
+  final _records = <NodeLocUserRecordKind, NodeLocUserRecordsController>{};
 
   @override
   void didChangeDependencies() {
@@ -125,6 +130,11 @@ class _UserViewState extends State<_UserView> {
   }
 
   void _closeController() {
+    for (final controller in _records.values) {
+      controller.dispose();
+    }
+    _records.clear();
+    _selectedRecords = null;
     _controller?.dispose();
     _controller = null;
     _images?.close(force: true);
@@ -170,7 +180,9 @@ class _UserViewState extends State<_UserView> {
                   child: Text(context.l10n.common_retry),
                 ),
               )
-            : _content(context, profile),
+            : widget.compact
+            ? _content(context, profile)
+            : _fullContent(profile),
       );
       if (widget.compact) return body;
       return Scaffold(
@@ -181,10 +193,24 @@ class _UserViewState extends State<_UserView> {
         appBar: AppBar(
           title: Text(context.l10n.user_nodeLocProfile),
           actions: [
-            IconButton(
-              onPressed: controller.isLoading ? null : controller.refresh,
-              tooltip: context.l10n.common_refresh,
-              icon: const Icon(Symbols.refresh_rounded),
+            ListenableBuilder(
+              listenable: _records[_selectedRecords] ?? controller,
+              builder: (context, _) {
+                final records = _records[_selectedRecords];
+                return IconButton(
+                  onPressed: (records?.busy ?? controller.isLoading)
+                      ? null
+                      : () {
+                          if (records == null) {
+                            controller.refresh();
+                          } else {
+                            records.refresh();
+                          }
+                        },
+                  tooltip: context.l10n.common_refresh,
+                  icon: const Icon(Symbols.refresh_rounded),
+                );
+              },
             ),
           ],
         ),
@@ -192,6 +218,56 @@ class _UserViewState extends State<_UserView> {
       );
     },
   );
+
+  Widget _fullContent(NodeLocUserProfile profile) {
+    final l10n = context.l10n;
+    String label(NodeLocUserRecordKind kind) => switch (kind) {
+      NodeLocUserRecordKind.activity => l10n.userProfile_allActivity,
+      NodeLocUserRecordKind.posts => l10n.user_nodeLocRecordPosts,
+      NodeLocUserRecordKind.topics => l10n.user_nodeLocRecordTopics,
+      NodeLocUserRecordKind.voted => l10n.user_nodeLocRecordVotes,
+    };
+    return Column(
+      children: [
+        DropdownButton<int>(
+          value: _selectedRecords == null ? -1 : _selectedRecords!.index,
+          items: [
+            DropdownMenuItem(value: -1, child: Text(l10n.userProfile_overview)),
+            for (final kind in NodeLocUserRecordKind.values)
+              DropdownMenuItem(value: kind.index, child: Text(label(kind))),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            setState(() {
+              _selectedRecords = value == -1
+                  ? null
+                  : NodeLocUserRecordKind.values[value];
+              final kind = _selectedRecords;
+              if (kind != null) {
+                _records.putIfAbsent(
+                  kind,
+                  () => NodeLocUserRecordsController(
+                    NodeLocUsersService(_transport!),
+                    widget.username,
+                    kind,
+                  )..refresh(),
+                );
+              }
+            });
+          },
+        ),
+        Expanded(
+          child: _selectedRecords == null
+              ? _content(context, profile)
+              : NodeLocUserRecords(
+                  key: ValueKey(_selectedRecords),
+                  controller: _records[_selectedRecords]!,
+                  createTransport: widget.createTransport,
+                ),
+        ),
+      ],
+    );
+  }
 
   Widget _content(BuildContext context, NodeLocUserProfile profile) {
     final l10n = context.l10n;

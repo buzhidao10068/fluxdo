@@ -66,6 +66,88 @@ Future<void> _open(WidgetTester tester, Widget home) async {
 }
 
 void main() {
+  testWidgets('记录栏目按需请求并保留缓存，评论使用主题和楼层导航', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json(_profile()),
+        _json({
+          'posts': [
+            {
+              'id': 1103322,
+              'topic_id': 120850,
+              'post_number': 4,
+              'topic_title': '帖子 HTML 渲染测试',
+              'excerpt': '测试',
+            },
+          ],
+          'next_cursor': null,
+        }),
+        _json({'topics': [], 'next_cursor': null}),
+        _json({
+          'topic': {'id': 120850, 'title': '目标主题'},
+          'posts': [],
+        }),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    expect(adapter.requests, hasLength(1));
+    Future<void> select(String label) async {
+      await tester.tap(find.byType(DropdownButton<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await select('回复记录');
+    expect(find.text('帖子 HTML 渲染测试'), findsOneWidget);
+    await select('主题记录');
+    expect(find.text('帖子 HTML 渲染测试'), findsNothing);
+    await select('回复记录');
+    expect(adapter.requests, hasLength(3));
+    await tester.tap(find.text('帖子 HTML 渲染测试'));
+    await tester.pumpAndSettle();
+    final page = tester.widget<NodeLocTopicDetailPage>(
+      find.byType(NodeLocTopicDetailPage),
+    );
+    expect(page.topicId, 120850);
+    expect(page.initialPostNumber, 4);
+    expect(adapter.requests.last.uri.path, '/api/v1/topics/120850');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('投票普通空结果与隐私隐藏分别显示', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json(_profile()),
+        _json({'items': [], 'next_offset': null, 'private': false}),
+        _json({'items': [], 'next_offset': null, 'private': true}),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('投票记录').last);
+    await tester.pumpAndSettle();
+    final l10n = tester.element(find.byType(NodeLocUserProfilePage)).l10n;
+    expect(find.text(l10n.common_noContent), findsOneWidget);
+    expect(find.text('此用户的动态不可见'), findsNothing);
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(find.text('此用户的动态不可见'), findsOneWidget);
+    expect(find.text(l10n.common_noContent), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('缺失头衔、统计及隐私字段时仍显示资料，不补零', (tester) async {
     final adapter = _Adapter()..responses.add(_json(_profile()));
     await _open(
