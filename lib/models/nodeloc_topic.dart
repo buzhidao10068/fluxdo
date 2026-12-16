@@ -1,6 +1,22 @@
 import '../utils/time_utils.dart';
 import 'topic.dart';
 
+/// 主题关注独立于节点通知与标签关注，使用 API 的字符串等级。
+enum NodeLocTopicFollowLevel {
+  watching,
+  tracking,
+  normal,
+  muted;
+
+  static NodeLocTopicFollowLevel? parse(Object? value) {
+    if (value == null) return null;
+    for (final level in values) {
+      if (level.name == value) return level;
+    }
+    throw const FormatException('NodeLoc 主题关注等级无效');
+  }
+}
+
 /// NodeLoc 主题列表排序及对应的分页方式。
 enum NodeLocTopicSort {
   activity,
@@ -48,6 +64,7 @@ final class NodeLocTopic {
     this.tags = const [],
     this.unreadCount = 0,
     this.lastReadPostNumber,
+    this.followLevel,
   });
 
   final int id;
@@ -67,6 +84,7 @@ final class NodeLocTopic {
   final List<String> tags;
   final int unreadCount;
   final int? lastReadPostNumber;
+  final NodeLocTopicFollowLevel? followLevel;
 
   factory NodeLocTopic.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -100,6 +118,7 @@ final class NodeLocTopic {
           ? List.unmodifiable(rawTags.whereType<String>())
           : const [],
       unreadCount: count('unread_count'),
+      followLevel: NodeLocTopicFollowLevel.parse(json['notification_level']),
       lastReadPostNumber: json['last_read_post_number'] is int
           ? json['last_read_post_number'] as int
           : null,

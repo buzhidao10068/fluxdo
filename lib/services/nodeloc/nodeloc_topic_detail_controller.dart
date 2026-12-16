@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/nodeloc_topic_detail.dart';
+import '../../models/nodeloc_topic.dart';
 import '../../models/nodeloc_reply.dart';
 import 'nodeloc_api_exception.dart';
 import 'nodeloc_polls_controller.dart';
@@ -44,6 +45,9 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   ({CancelToken token, Completer<void> done})? _answerRequest;
   ({int postId, Exception error})? _answerError;
   bool _answerRejected = false;
+  ({CancelToken token, Completer<void> done})? _followRequest;
+  Exception? _followError;
+  bool _followRejected = false;
   NodeLocTopicReadProgress? _reading;
   final _finishingReads = <Future<void>>{};
 
@@ -128,6 +132,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   }
 
   List<Future<void>> get _pendingPostWrites => [
+    ?_followRequest?.done.future,
     ..._managementWrites,
     ?pendingBookmarkWrites,
     for (final polls in _polls.values) ...polls.pending,
@@ -286,6 +291,75 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   }
 
   bool get answerBusy => _answerRequest != null;
+
+  bool get followBusy => _followRequest != null;
+  Exception? get followError => _followError;
+  bool get canSetFollow =>
+      signedIn &&
+      _detail != null &&
+      !isLoadingMore &&
+      !followBusy &&
+      _followError == null &&
+      !_followRejected &&
+      _actionError?.statusCode != 401;
+
+  Future<void> setFollowLevel(NodeLocTopicFollowLevel level) async {
+    final session = _service.session;
+    final detail = _detail;
+    if (session == null || detail == null || !canSetFollow) return;
+    final identity = _identity;
+    final scope = session.scope;
+    final request = (token: CancelToken(), done: Completer<void>());
+    _followRequest = request;
+    _followError = null;
+    bool current() =>
+        identical(identity, _identity) && session.isCurrent(scope);
+    NodeLocApiException? rejection;
+    try {
+      final write = _service.setFollowLevel(
+        topicId: detail.topic.id,
+        level: level,
+        scope: scope,
+        cancelToken: request.token,
+      );
+      notifyListeners();
+      await write;
+      if (!current()) return;
+      final fresh = await _service.detail(
+        detail.topic.id,
+        limit: 1,
+        scope: scope,
+        cancelToken: request.token,
+      );
+      if (!current()) return;
+      if (fresh.topic.followLevel == null) {
+        throw const FormatException('NodeLoc 主题关注状态缺失');
+      }
+      // 只合并已回读的主题信息，保留已加载楼层、阅读位置与分页游标。
+      _detail = _detail!.withTopic(fresh.topic);
+    } on Exception catch (error) {
+      if (!session.isCurrent(scope) || _followRequest != request) return;
+      if (!current() && !(_isLoading && _actionError != null)) return;
+      if (error is NodeLocApiException &&
+          (error.statusCode == 401 || error.statusCode == 403)) {
+        _followRejected = true;
+        if (current()) {
+          rejection = error;
+        } else if (error.statusCode == 401) {
+          _actionError = error;
+        }
+      } else if (current()) {
+        _followError = error;
+      }
+    } finally {
+      if (_followRequest == request) _followRequest = null;
+      request.done.complete();
+      if (current()) notifyListeners();
+    }
+    if (rejection != null) {
+      await handleActionRejection(rejection, requestIdentity: identity);
+    }
+  }
 
   Exception? answerError(int postId) =>
       _answerError?.postId == postId ? _answerError?.error : null;
@@ -465,6 +539,8 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     if (actionError == null) {
       _rejectedVotes.clear();
       _answerRejected = false;
+      _followRejected = false;
+      _followError = null;
     }
     _clearPostState();
     _request?.cancel();
@@ -522,8 +598,16 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   }
 
   Future<void> loadMore() {
+    if (_followRequest case final follow?) {
+      final identity = _identity;
+      return follow.done.future.then((_) {
+        if (identical(identity, _identity)) return loadMore();
+      });
+    }
     if (_pageLoad case final pending?) return pending;
-    if (!hasMore || _request != null) return Future<void>.value();
+    if (!hasMore || _request != null) {
+      return Future<void>.value();
+    }
     final identity = _identity;
     final pending = _fetchMore();
     _pageLoad = pending;
@@ -623,6 +707,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     _resetVotes(cancelWrites: true);
     _answerRequest?.token.cancel();
     _answerRequest = null;
+    _followRequest?.token.cancel();
     unawaited(refresh());
   }
 

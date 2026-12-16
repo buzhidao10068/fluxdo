@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../models/nodeloc_poll.dart';
+import '../../models/nodeloc_topic.dart';
 import '../../models/nodeloc_topic_detail.dart';
 import 'nodeloc_api_transport.dart';
 import 'nodeloc_bookmarks_service.dart';
@@ -13,6 +14,27 @@ final class NodeLocTopicDetailService {
 
   NodeLocSession? get session => _transport.session;
   NodeLocBookmarksService get bookmarks => NodeLocBookmarksService(_transport);
+
+  Future<void> setFollowLevel({
+    required int topicId,
+    required NodeLocTopicFollowLevel level,
+    required NodeLocSessionScope scope,
+    required CancelToken cancelToken,
+  }) async {
+    if (session == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    session!.requireCurrent(scope);
+    if (topicId <= 0) throw ArgumentError.value(topicId, 'topicId');
+    await _transport.requestJson(
+      'PUT',
+      'topics/$topicId/follow',
+      body: {'level': level.name},
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 204,
+    );
+  }
 
   Future<void> reportRead({
     required int topicId,

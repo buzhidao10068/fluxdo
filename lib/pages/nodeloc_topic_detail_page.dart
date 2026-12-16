@@ -9,9 +9,11 @@ import 'package:positioned_sliver_list/positioned_sliver_list.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_reply.dart';
+import '../models/nodeloc_topic.dart';
 import '../models/nodeloc_topic_detail.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
+import '../services/nodeloc/nodeloc_auth_controller.dart';
 import '../services/nodeloc/nodeloc_images.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
@@ -20,6 +22,7 @@ import '../services/nodeloc/nodeloc_topic_detail_service.dart';
 import '../services/nodeloc/nodeloc_videos_service.dart';
 import '../utils/dialog_utils.dart';
 import '../widgets/common/paged_list_footer.dart';
+import '../widgets/auth/nodeloc_auth_scope.dart';
 import '../widgets/nodeloc/nodeloc_poll_widget.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
@@ -52,12 +55,17 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   NodeLocVideosService? _videos;
   NodeLocTopicDetailController? _controller;
   String? _acceptLanguage;
+  NodeLocAuthController? _auth;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final language = Localizations.localeOf(context).toLanguageTag();
-    if (language != _acceptLanguage) _replaceController(language);
+    final auth = NodeLocAuthScope.maybeOf(context);
+    if (language != _acceptLanguage || !identical(auth, _auth)) {
+      _auth = auth;
+      _replaceController(language);
+    }
   }
 
   @override
@@ -72,6 +80,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   void _replaceController(String language) {
     _closeController();
     final transport =
+        _auth?.createTransport(_auth!.session, language) ??
         widget.createTransport?.call(language) ??
         NodeLocApiTransport(
           acceptLanguage: language,
@@ -175,6 +184,9 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     builder: (context, _) {
       final controller = _controller!;
       final detail = controller.detail;
+      final identity = controller.identity;
+      final session = _transport?.session;
+      final scope = session?.scope;
       final contentKey = GlobalObjectKey<_TopicDetailContentState>(
         controller.identity,
       );
@@ -186,6 +198,36 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
         appBar: AppBar(
           title: Text(detail?.topic.title ?? context.l10n.nodeLoc_topicDetail),
           actions: [
+            if (controller.signedIn && detail != null)
+              SwipeDismissiblePopupMenuButton<NodeLocTopicFollowLevel>(
+                key: ObjectKey(identity),
+                tooltip:
+                    '${context.l10n.nodeLoc_topicFollow}：${_followLabel(context, detail.topic.followLevel)}',
+                enabled: controller.canSetFollow,
+                onSelected: (level) {
+                  if (identical(controller, _controller) &&
+                      identical(identity, controller.identity) &&
+                      scope != null &&
+                      session!.isCurrent(scope)) {
+                    unawaited(controller.setFollowLevel(level));
+                  }
+                },
+                itemBuilder: (_) => [
+                  for (final level in NodeLocTopicFollowLevel.values)
+                    CheckedPopupMenuItem(
+                      value: level,
+                      checked: detail.topic.followLevel == level,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_followLabel(context, level)),
+                          Text(_followDescription(context, level)),
+                        ],
+                      ),
+                    ),
+                ],
+                icon: const Icon(Symbols.notifications_rounded),
+              ),
             if (detail != null &&
                 controller.permissions.canReply &&
                 !detail.topic.closed)
@@ -257,6 +299,28 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   );
 }
 
+String _followLabel(BuildContext context, NodeLocTopicFollowLevel? level) =>
+    switch (level) {
+      NodeLocTopicFollowLevel.watching => context.l10n.nodeLoc_followWatching,
+      NodeLocTopicFollowLevel.tracking => context.l10n.nodeLoc_followTracking,
+      NodeLocTopicFollowLevel.normal => context.l10n.nodeLoc_followNormal,
+      NodeLocTopicFollowLevel.muted => context.l10n.nodeLoc_followMuted,
+      null => context.l10n.nodeLoc_followUnknown,
+    };
+
+String _followDescription(
+  BuildContext context,
+  NodeLocTopicFollowLevel level,
+) => switch (level) {
+  NodeLocTopicFollowLevel.watching =>
+    context.l10n.nodeLoc_followWatchingDescription,
+  NodeLocTopicFollowLevel.tracking =>
+    context.l10n.nodeLoc_followTrackingDescription,
+  NodeLocTopicFollowLevel.normal =>
+    context.l10n.nodeLoc_followNormalDescription,
+  NodeLocTopicFollowLevel.muted => context.l10n.nodeLoc_followMutedDescription,
+};
+
 String _restrictionTitle(
   BuildContext context,
   Exception? error, {
@@ -273,8 +337,7 @@ String _restrictionTitle(
       l10n.nodeLoc_topicTrustLevelRequired,
     NodeLocApiException(statusCode: 403, code: 'members_only') =>
       l10n.nodeLoc_topicMembersOnly,
-    NodeLocApiException(statusCode: 403, code: 'topic_closed') =>
-      l10n.nodeLoc_topicClosed,
+    NodeLocApiException(code: 'topic_closed') => l10n.nodeLoc_topicClosed,
     NodeLocApiException(statusCode: 403) => l10n.network_forbidden,
     NodeLocApiException(statusCode: 404) =>
       fallback ?? l10n.nodeLoc_topicNotFound,
@@ -551,6 +614,21 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
     return Column(
       children: [
         if (_locating) const M3eLinearProgress(),
+        if (controller.followBusy) const M3eLinearProgress(),
+        if (controller.followError case final error?)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              [
+                _restrictionTitle(
+                  context,
+                  error,
+                  fallback: context.l10n.nodeLoc_followUnconfirmed,
+                ),
+                if (error is NodeLocApiException) ?error.message,
+              ].join('\n'),
+            ),
+          ),
         if (controller.actionError case final error?)
           Padding(
             padding: const EdgeInsets.all(16),
@@ -558,7 +636,7 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
               [_restrictionTitle(context, error), ?error.message].join('\n'),
             ),
           )
-        else if (!controller.permissions.canReply)
+        else if (!controller.permissions.canReply || detail.topic.closed)
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(switch ((

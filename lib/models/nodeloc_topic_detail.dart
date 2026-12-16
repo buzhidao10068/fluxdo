@@ -17,6 +17,14 @@ final class NodeLocTopicDetail {
   final int? nextAfter;
   final NodeLocAnswer? answer;
 
+  NodeLocTopicDetail withTopic(NodeLocTopic topic) => NodeLocTopicDetail(
+    topic: topic,
+    posts: posts,
+    permissions: permissions,
+    nextAfter: nextAfter,
+    answer: answer,
+  );
+
   NodeLocTopicDetail withAnswer(NodeLocAnswer answer) => NodeLocTopicDetail(
     topic: topic,
     posts: posts,
