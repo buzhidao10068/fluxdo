@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fluxdo/models/nodeloc_node.dart';
 import 'package:fluxdo/models/nodeloc_node_detail.dart';
+import 'package:fluxdo/models/nodeloc_node_notification.dart';
 import 'package:fluxdo/models/nodeloc_topic_detail.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_exception.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
@@ -55,6 +56,118 @@ Map<String, Object?> _page(
 ]) => {'nodes': nodes, 'next_cursor': ?cursor};
 
 void main() {
+  test('节点通知等级严格对应响应，并使用独立字符串契约', () async {
+    final requests = <RequestOptions>[];
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 7, bearerToken: 'test-account');
+    final authedTransport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: _Adapter((options) async {
+        requests.add(options);
+        final body = jsonDecode(options.data as String) as Map<String, dynamic>;
+        final level = body['level'] as String;
+        return _json({'level': level, 'muted': level == 'muted'});
+      }),
+    );
+    addTearDown(authedTransport.close);
+    final service = NodeLocNodesService(authedTransport);
+    for (final level in NodeLocNodeNotificationLevel.values) {
+      final result = await service.setNotification(
+        'debug',
+        level: level,
+        scope: session.scope,
+      );
+      expect(result.level, level);
+      expect(result.muted, level == NodeLocNodeNotificationLevel.muted);
+      expect(requests.last.method, 'PUT');
+      expect(requests.last.uri.path, '/api/v1/nodes/debug/notification');
+      expect(jsonDecode(requests.last.data as String), {'level': level.name});
+    }
+  });
+
+  test('节点通知拒绝未知等级、屏蔽矛盾与不匹配的写入响应', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 7, bearerToken: 'test-account');
+    addTearDown(session.dispose);
+    Object response = {};
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: _Adapter((_) async => _json(response)),
+    );
+    addTearDown(transport.close);
+    final service = NodeLocNodesService(transport);
+    for (final invalid in <Object>[
+      {},
+      {'level': 'unknown', 'muted': false},
+      {'level': 'watching', 'muted': true},
+      {'level': 'muted', 'muted': false},
+      {'level': 'watching', 'muted': 'false'},
+      {'level': 'normal', 'muted': false},
+    ]) {
+      response = invalid;
+      await expectLater(
+        service.setNotification(
+          'debug',
+          level: NodeLocNodeNotificationLevel.watching,
+          scope: session.scope,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('节点通知写入禁止重复提交，换号后丢弃旧响应', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 7, bearerToken: 'test-account');
+    addTearDown(session.dispose);
+    final started = Completer<void>();
+    final response = Completer<ResponseBody>();
+    var writes = 0;
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: _Adapter((options) async {
+        if (options.method == 'PUT') {
+          writes++;
+          started.complete();
+          return response.future;
+        }
+        return _json({
+          'node': {'id': 15, 'slug': 'debug', 'name': 'Debug'},
+        });
+      }),
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocNodeDetailController(
+      NodeLocNodesService(transport),
+      'debug',
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    final pending = controller.setNotification(
+      NodeLocNodeNotificationLevel.watching,
+    );
+    await started.future;
+    expect(controller.isNotificationPending, isTrue);
+    await controller.setNotification(NodeLocNodeNotificationLevel.muted);
+    expect(writes, 1);
+    session.setAccount(userId: 8, bearerToken: 'second-account');
+    expect(controller.notification, isNull);
+    expect(controller.isNotificationPending, isFalse);
+    response.complete(_json({'level': 'watching', 'muted': false}));
+    await pending;
+    await controller.refresh();
+    expect(controller.notification, isNull);
+    expect(controller.notificationError, isNull);
+    session.setAnonymous();
+    await controller.setNotification(NodeLocNodeNotificationLevel.muted);
+    expect(controller.canSetNotification, isFalse);
+    expect(writes, 1);
+  });
+
   test('主题操作权限只接受明确允许，读取成功不授予写入权限', () {
     for (final value in [null, false, true]) {
       final permissions = NodeLocTopicPermissions.fromJson({

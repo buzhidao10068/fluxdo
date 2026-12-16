@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app_icons/app_icons.dart';
 import 'package:common_ui/common_ui.dart';
 import 'package:m3e_ui/m3e_ui.dart';
@@ -5,12 +7,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_node_detail.dart';
+import '../models/nodeloc_node_notification.dart';
+import '../services/nodeloc/nodeloc_auth_controller.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_node_detail_controller.dart';
 import '../services/nodeloc/nodeloc_nodes_service.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
+import '../services/toast_service.dart';
+import '../widgets/auth/nodeloc_auth_scope.dart';
 import 'nodeloc_topics_page.dart';
 
 /// 按节点 slug 读取详情、规则和当前读者权限。
@@ -33,12 +39,17 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
   NodeLocApiTransport? _transport;
   NodeLocNodeDetailController? _controller;
   String? _acceptLanguage;
+  NodeLocAuthController? _auth;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final language = Localizations.localeOf(context).toLanguageTag();
-    if (language != _acceptLanguage) _replaceController(language);
+    final auth = NodeLocAuthScope.maybeOf(context);
+    if (language != _acceptLanguage || !identical(auth, _auth)) {
+      _auth = auth;
+      _replaceController(language);
+    }
   }
 
   @override
@@ -52,12 +63,16 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
 
   void _replaceController(String language) {
     _closeController();
-    final transport =
-        widget.createTransport?.call(language) ??
-        NodeLocApiTransport(
-          acceptLanguage: language,
-          session: _ownedSession = NodeLocSession(NodeLocSiteConfig.production),
-        );
+    final auth = _auth;
+    final transport = auth != null
+        ? auth.createTransport(auth.session, language)
+        : widget.createTransport?.call(language) ??
+              NodeLocApiTransport(
+                acceptLanguage: language,
+                session: _ownedSession = NodeLocSession(
+                  NodeLocSiteConfig.production,
+                ),
+              );
     _transport = transport;
     _controller = NodeLocNodeDetailController(
       NodeLocNodesService(transport),
@@ -75,6 +90,32 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
     _ownedSession = null;
   }
 
+  Future<void> _setNotification(NodeLocNodeNotificationLevel level) async {
+    final controller = _controller!;
+    await controller.setNotification(level);
+    if (!mounted || !identical(controller, _controller)) return;
+    final error = controller.notificationError;
+    if (error == null) return;
+    ToastService.showError(
+      error is NodeLocApiException
+          ? error.message ?? context.l10n.category_nodeNotificationFailed
+          : context.l10n.category_nodeNotificationFailed,
+    );
+  }
+
+  String _notificationLabel(NodeLocNodeNotificationLevel? level) =>
+      switch (level) {
+        NodeLocNodeNotificationLevel.watching =>
+          context.l10n.category_nodeNotificationWatching,
+        NodeLocNodeNotificationLevel.tracking =>
+          context.l10n.category_nodeNotificationTracking,
+        NodeLocNodeNotificationLevel.normal =>
+          context.l10n.category_nodeNotificationNormal,
+        NodeLocNodeNotificationLevel.muted =>
+          context.l10n.category_nodeNotificationMuted,
+        null => context.l10n.category_nodeNotificationUnknown,
+      };
+
   @override
   void dispose() {
     _closeController();
@@ -87,6 +128,8 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
     builder: (context, _) {
       final controller = _controller!;
       final detail = controller.detail;
+      final session = _transport?.session;
+      final scope = session?.scope;
       return Scaffold(
         backgroundColor: PageBackgroundScope.contentColor(
           context,
@@ -97,6 +140,35 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
             detail?.node.name ?? context.l10n.category_nodeDetailTitle,
           ),
           actions: [
+            if (controller.canSetNotification)
+              SwipeDismissiblePopupMenuButton<NodeLocNodeNotificationLevel>(
+                key: ObjectKey(scope),
+                tooltip:
+                    '${context.l10n.category_nodeNotification}：${_notificationLabel(controller.notification?.level)}',
+                enabled: detail != null && !controller.isNotificationPending,
+                onSelected: (level) {
+                  if (identical(controller, _controller) &&
+                      scope != null &&
+                      session!.isCurrent(scope)) {
+                    unawaited(_setNotification(level));
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    enabled: false,
+                    child: Text(
+                      _notificationLabel(controller.notification?.level),
+                    ),
+                  ),
+                  for (final level in NodeLocNodeNotificationLevel.values)
+                    CheckedPopupMenuItem(
+                      value: level,
+                      checked: controller.notification?.level == level,
+                      child: Text(_notificationLabel(level)),
+                    ),
+                ],
+                icon: const Icon(Symbols.notifications_rounded),
+              ),
             IconButton(
               tooltip: context.l10n.nodeLoc_nodeTopics,
               icon: const Icon(Symbols.article_rounded),

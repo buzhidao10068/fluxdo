@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../models/nodeloc_node.dart';
 import '../../models/nodeloc_node_detail.dart';
+import '../../models/nodeloc_node_notification.dart';
 import 'nodeloc_api_transport.dart';
 import 'nodeloc_session.dart';
 
@@ -11,6 +12,33 @@ final class NodeLocNodesService {
   final NodeLocApiTransport _transport;
 
   NodeLocSession? get session => _transport.session;
+
+  Future<NodeLocNodeNotification> setNotification(
+    String slug, {
+    required NodeLocNodeNotificationLevel level,
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    final activeSession = session;
+    if (activeSession == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    activeSession.requireCurrent(scope);
+    if (slug.isEmpty) throw ArgumentError.value(slug, 'slug');
+    final response = await _transport.requestJson(
+      'PUT',
+      'nodes/${Uri.encodeComponent(slug)}/notification',
+      body: {'level': level.name},
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 200,
+    );
+    final result = NodeLocNodeNotification.fromJson(response);
+    if (result.level != level) {
+      throw const FormatException('NodeLoc 节点通知响应等级与请求不一致');
+    }
+    return result;
+  }
 
   Future<NodeLocNodeDetail> detail(
     String slug, {
