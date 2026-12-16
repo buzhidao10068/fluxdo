@@ -7,6 +7,8 @@ import 'package:fluxdo/l10n/s.dart';
 import 'package:fluxdo/models/nodeloc_tag.dart';
 import 'package:fluxdo/pages/nodeloc_tags_page.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
 import 'package:common_ui/common_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,6 +39,7 @@ Future<void> _open(
   _Adapter adapter, {
   String? node,
   String? selectedTag,
+  NodeLocSession? session,
 }) async {
   LocaleSettings.setLocale(AppLocale.zh);
   await tester.pumpWidget(
@@ -51,7 +54,10 @@ Future<void> _open(
           selectedTag: selectedTag,
           createTransport: (language) => NodeLocApiTransport(
             acceptLanguage: language,
-            apiBaseUrl: 'https://www.nodeloc.com/api/v1',
+            apiBaseUrl: session == null
+                ? 'https://www.nodeloc.com/api/v1'
+                : null,
+            session: session,
             adapter: adapter,
           ),
         ),
@@ -62,6 +68,80 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('匿名标签目录隐藏关注入口', (tester) async {
+    final adapter = _Adapter();
+    adapter.responses.add(
+      _tags([
+        {'name': '求助'},
+      ]),
+    );
+    await _open(tester, adapter);
+    expect(find.byType(SwipeDismissiblePopupMenuButton<bool>), findsNothing);
+    expect(adapter.requests, hasLength(1));
+  });
+
+  testWidgets('标签菜单确认关注与取消，权限错误保留状态，退出后隐藏入口', (tester) async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 39, bearerToken: 'test-token');
+    final adapter = _Adapter();
+    adapter.responses.addAll([
+      _tags([
+        {'name': '求助'},
+      ]),
+      ResponseBody.fromString('{"following":true,"name":"求助"}', 200),
+      ResponseBody.fromString(
+        '{"error":{"code":"forbidden","message":"无权操作"}}',
+        403,
+      ),
+      ResponseBody.fromString('{"following":false,"name":"求助"}', 200),
+      _tags([
+        {'name': '求助'},
+      ]),
+    ]);
+    await _open(tester, adapter, session: session);
+    await tester.tap(find.byType(SwipeDismissiblePopupMenuButton<bool>));
+    await tester.pumpAndSettle();
+    expect(find.text('关注状态未知'), findsOneWidget);
+    expect(
+      tester
+          .widgetList<CheckedPopupMenuItem<bool>>(
+            find.byType(CheckedPopupMenuItem<bool>),
+          )
+          .every((item) => !item.checked),
+      isTrue,
+    );
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<bool>, '关注标签'),
+    );
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.method, 'PUT');
+    expect(
+      adapter.requests.last.uri.path,
+      '/api/v1/tags/%E6%B1%82%E5%8A%A9/follow',
+    );
+    expect(find.byTooltip('标签关注操作：已关注'), findsOneWidget);
+    await tester.tap(find.byType(SwipeDismissiblePopupMenuButton<bool>));
+    await tester.pumpAndSettle();
+    expect(find.text('已关注'), findsOneWidget);
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<bool>, '取消关注标签'),
+    );
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.method, 'DELETE');
+    expect(find.byTooltip('标签关注操作：已关注'), findsOneWidget);
+    await tester.tap(find.byType(SwipeDismissiblePopupMenuButton<bool>));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<bool>, '取消关注标签'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('标签关注操作：未关注'), findsOneWidget);
+    session.setAnonymous();
+    await tester.pumpAndSettle();
+    expect(find.byType(SwipeDismissiblePopupMenuButton<bool>), findsNothing);
+  });
+
   testWidgets('全站标签显示计数和已选状态，搜索清除后恢复目录', (tester) async {
     final adapter = _Adapter();
     adapter.responses.addAll([

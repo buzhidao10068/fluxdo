@@ -21,11 +21,47 @@ final class NodeLocTagsController extends ChangeNotifier {
   CancelToken? _request;
   bool _isLoading = true;
   Object? _error;
+  final _following = <String, bool>{};
+  final _followErrors = <String, Object>{};
+  final _followRequests = <String, CancelToken>{};
 
   List<NodeLocTag> get tags => _tags;
   Object get identity => _identity;
   bool get isLoading => _isLoading;
   Object? get error => _error;
+  bool get canFollow => _service.session?.scope.userId != null;
+
+  // 目录未提供账号关系字段，未知状态不能按未关注处理。
+  bool? following(String name) => _following[name];
+  Object? followError(String name) => _followErrors[name];
+  bool isFollowingPending(String name) => _followRequests.containsKey(name);
+
+  Future<void> setFollowing(String name, bool following) async {
+    final session = _service.session;
+    final scope = session?.scope;
+    if (!canFollow || scope == null || isFollowingPending(name)) return;
+    final request = _followRequests[name] = CancelToken();
+    bool isCurrent() =>
+        identical(_followRequests[name], request) && session!.isCurrent(scope);
+    _followErrors.remove(name);
+    notifyListeners();
+    try {
+      final result = await _service.setFollowing(
+        name,
+        following: following,
+        scope: scope,
+        cancelToken: request,
+      );
+      if (isCurrent()) _following[name] = result;
+    } on Exception catch (error) {
+      if (isCurrent()) _followErrors[name] = error;
+    } finally {
+      if (isCurrent()) {
+        _followRequests.remove(name);
+        notifyListeners();
+      }
+    }
+  }
 
   void setQuery(String value) {
     final query = value.trim();
@@ -44,7 +80,19 @@ final class NodeLocTagsController extends ChangeNotifier {
     return _fetch();
   }
 
-  void _onSessionChanged() => unawaited(refresh());
+  void _clearFollows() {
+    for (final request in _followRequests.values) {
+      request.cancel();
+    }
+    _followRequests.clear();
+    _following.clear();
+    _followErrors.clear();
+  }
+
+  void _onSessionChanged() {
+    _clearFollows();
+    unawaited(refresh());
+  }
 
   void _invalidateRequests() {
     _searchTimer?.cancel();
@@ -95,6 +143,7 @@ final class NodeLocTagsController extends ChangeNotifier {
   @override
   void dispose() {
     _service.session?.removeListener(_onSessionChanged);
+    _clearFollows();
     _invalidateRequests();
     super.dispose();
   }

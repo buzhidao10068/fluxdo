@@ -41,6 +41,11 @@ ResponseBody _tags(String name) => ResponseBody.fromString(
   200,
 );
 
+ResponseBody _following(String name, bool following) => ResponseBody.fromString(
+  jsonEncode({'name': name, 'following': following}),
+  200,
+);
+
 NodeLocApiTransport _transport(_Adapter adapter) => NodeLocApiTransport(
   apiBaseUrl: 'https://www.nodeloc.com/api/v1',
   acceptLanguage: 'zh-CN',
@@ -118,6 +123,199 @@ void main() {
     ]);
     await expectLater(service.forNode(''), throwsArgumentError);
     expect(adapter.requests, hasLength(4));
+  });
+
+  test('关注与取消关注使用编码标签名，并只接受服务端确认状态', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 8, bearerToken: 'test-token');
+    final adapter = _Adapter((options) async {
+      expect(
+        options.headers['authorization'],
+        session.apiAuthorization(options.uri, session.scope),
+      );
+      return _following('求助 C++', options.method == 'PUT');
+    });
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: adapter,
+    );
+    addTearDown(transport.close);
+    final service = NodeLocTagsService(transport);
+    expect(
+      await service.setFollowing(
+        '求助 C++',
+        following: true,
+        scope: session.scope,
+      ),
+      isTrue,
+    );
+    expect(
+      await service.setFollowing(
+        '求助 C++',
+        following: false,
+        scope: session.scope,
+      ),
+      isFalse,
+    );
+    expect(adapter.requests.map((request) => request.method), [
+      'PUT',
+      'DELETE',
+    ]);
+    expect(adapter.requests.map((request) => request.uri.path), [
+      '/api/v1/tags/%E6%B1%82%E5%8A%A9%20C%2B%2B/follow',
+      '/api/v1/tags/%E6%B1%82%E5%8A%A9%20C%2B%2B/follow',
+    ]);
+  });
+
+  test('匿名会话不允许标签关注，错误响应不会变成成功状态', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    final adapter = _Adapter(
+      (_) async => ResponseBody.fromString(
+        '{"error":{"code":"forbidden","message":"无权操作"}}',
+        403,
+      ),
+    );
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: adapter,
+    );
+    addTearDown(transport.close);
+    final service = NodeLocTagsService(transport);
+    await expectLater(
+      service.setFollowing('求助', following: true, scope: session.scope),
+      throwsA(isA<NodeLocStaleSessionException>()),
+    );
+    expect(adapter.requests, isEmpty);
+    session.setAccount(userId: 8, bearerToken: 'test-token');
+    await expectLater(
+      service.setFollowing('求助', following: true, scope: session.scope),
+      throwsA(
+        isA<NodeLocApiException>().having((e) => e.statusCode, 'status', 403),
+      ),
+    );
+  });
+
+  test('关注响应必须包含匹配名称和布尔状态，不能推测成功', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 39, bearerToken: 'f39-token');
+    final responses = <Object?>[
+      null,
+      {'name': '求助'},
+      {'name': '求助', 'following': 'true'},
+      {'name': '其他标签', 'following': true},
+    ];
+    final adapter = _Adapter(
+      (_) async =>
+          ResponseBody.fromString(jsonEncode(responses.removeAt(0)), 200),
+    );
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: adapter,
+    );
+    addTearDown(transport.close);
+    final service = NodeLocTagsService(transport);
+    for (var index = 0; index < 4; index++) {
+      await expectLater(
+        service.setFollowing('求助', following: true, scope: session.scope),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('关注只回写端点状态，拦截重复操作，失败保留状态且可重试', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 39, bearerToken: 'f39-token');
+    final response = Completer<ResponseBody>();
+    var writes = 0;
+    final adapter = _Adapter((options) async {
+      if (options.method == 'GET') return _tags('求助');
+      writes++;
+      if (writes == 1) return response.future;
+      if (writes == 2) {
+        return ResponseBody.fromString(
+          '{"error":{"code":"forbidden","message":"无权操作"}}',
+          403,
+        );
+      }
+      // 请求关注，但服务器仍返回未关注，应以响应为准。
+      return _following('求助', false);
+    });
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: adapter,
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocTagsController(NodeLocTagsService(transport));
+    addTearDown(controller.dispose);
+    expect(controller.following('求助'), isNull);
+    final pending = controller.setFollowing('求助', true);
+    expect(controller.isFollowingPending('求助'), isTrue);
+    expect(controller.following('求助'), isNull);
+    await controller.setFollowing('求助', false);
+    response.complete(_following('求助', true));
+    await pending;
+    expect(writes, 1);
+    expect(controller.following('求助'), isTrue);
+    expect(controller.isFollowingPending('求助'), isFalse);
+    await controller.refresh();
+    expect(controller.following('求助'), isTrue);
+    await controller.setFollowing('求助', false);
+    expect(controller.following('求助'), isTrue);
+    expect(controller.followError('求助'), isA<NodeLocApiException>());
+    expect(controller.isFollowingPending('求助'), isFalse);
+    await controller.setFollowing('求助', true);
+    expect(controller.following('求助'), isFalse);
+    expect(controller.followError('求助'), isNull);
+  });
+
+  test('换号清空已确认关注和错误，取消在途操作，迟到响应不能串号', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production);
+    addTearDown(session.dispose);
+    session.setAccount(userId: 39, bearerToken: 'f39-token');
+    final response = Completer<ResponseBody>();
+    final adapter = _Adapter((options) async {
+      if (options.method == 'GET') return _tags('求助');
+      if (options.uri.path.endsWith('/tags/pending/follow')) {
+        return response.future;
+      }
+      if (options.uri.path.endsWith('/tags/error/follow')) {
+        return ResponseBody.fromString('{}', 403);
+      }
+      return _following('求助', true);
+    });
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh-CN',
+      session: session,
+      adapter: adapter,
+    );
+    addTearDown(transport.close);
+    final controller = NodeLocTagsController(NodeLocTagsService(transport));
+    addTearDown(controller.dispose);
+    await controller.setFollowing('求助', true);
+    await controller.setFollowing('error', true);
+    final pending = controller.setFollowing('pending', true);
+    await Future<void>.delayed(Duration.zero);
+    session.setAccount(userId: 40, bearerToken: 'f40-token');
+    expect(controller.following('求助'), isNull);
+    expect(controller.followError('error'), isNull);
+    expect(controller.isFollowingPending('pending'), isFalse);
+    response.complete(_following('pending', true));
+    await pending;
+    expect(controller.following('pending'), isNull);
+    expect(controller.followError('pending'), isNull);
+    session.setAnonymous();
+    final requests = adapter.requests.length;
+    await controller.setFollowing('求助', true);
+    expect(controller.canFollow, isFalse);
+    expect(adapter.requests, hasLength(requests));
   });
 
   test('搜索防抖且节点条件保留，清搜索恢复节点标签端点', () async {

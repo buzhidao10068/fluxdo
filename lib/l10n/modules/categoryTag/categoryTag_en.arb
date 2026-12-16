@@ -76,5 +76,12 @@
   "tag_searchWithCount": "Search tags ({count} selected)...",
   "tag_searchWithMax": "Search tags ({selected}/{max})...",
   "tag_searchWithMin": "Search tags ({selected} selected, min {min})...",
-  "tag_topicCount": "{count} topics"
+  "tag_topicCount": "{count} topics",
+  "tag_followAction": "Tag follow actions",
+  "tag_follow": "Follow tag",
+  "tag_unfollow": "Unfollow tag",
+  "tag_following": "Following",
+  "tag_notFollowing": "Not following",
+  "tag_followUnknown": "Follow status unknown",
+  "tag_followFailed": "Tag follow action failed. Please try again."
 }

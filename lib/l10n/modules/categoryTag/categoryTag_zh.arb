@@ -151,5 +151,12 @@
   "tag_searchWithCount": "搜索标签 (已选 {count})...",
   "tag_searchWithMax": "搜索标签 (已选 {selected}/{max})...",
   "tag_searchWithMin": "搜索标签 (已选 {selected}, 至少 {min})...",
-  "tag_topicCount": "{count} 个话题"
+  "tag_topicCount": "{count} 个话题",
+  "tag_followAction": "标签关注操作",
+  "tag_follow": "关注标签",
+  "tag_unfollow": "取消关注标签",
+  "tag_following": "已关注",
+  "tag_notFollowing": "未关注",
+  "tag_followUnknown": "关注状态未知",
+  "tag_followFailed": "标签关注操作失败，请重试"
 }

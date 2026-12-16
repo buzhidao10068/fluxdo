@@ -12,6 +12,8 @@ import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_tags_controller.dart';
 import '../services/nodeloc/nodeloc_tags_service.dart';
+import '../services/toast_service.dart';
+import '../widgets/auth/nodeloc_auth_scope.dart';
 
 /// 浏览全站或当前节点的标签，选择后返回单个标签用于主题筛选。
 class NodeLocTagsPage extends StatefulWidget {
@@ -58,7 +60,10 @@ class _NodeLocTagsPageState extends State<NodeLocTagsPage> {
   void _replaceTags(String language) {
     _closeTags();
     final createTransport = widget.createTransport;
-    _transport = createTransport != null
+    final auth = NodeLocAuthScope.maybeOf(context);
+    _transport = auth != null
+        ? auth.createTransport(auth.session, language)
+        : createTransport != null
         ? createTransport(language)
         : NodeLocApiTransport(
             acceptLanguage: language,
@@ -73,6 +78,18 @@ class _NodeLocTagsPageState extends State<NodeLocTagsPage> {
     );
     _tags.setQuery(_search.text);
     unawaited(_tags.refresh());
+  }
+
+  Future<void> _setFollowing(String name, bool following) async {
+    final tags = _tags;
+    await tags.setFollowing(name, following);
+    if (!mounted || !identical(tags, _tags)) return;
+    final error = tags.followError(name);
+    if (error == null) return;
+    final message = error is NodeLocApiException
+        ? error.message ?? context.l10n.tag_followFailed
+        : context.l10n.tag_followFailed;
+    ToastService.showError(message);
   }
 
   void _closeTags() {
@@ -191,6 +208,12 @@ class _NodeLocTagsPageState extends State<NodeLocTagsPage> {
             itemBuilder: (context, index) {
               final tag = _tags.tags[index];
               final count = tag.topicCount;
+              final following = _tags.following(tag.name);
+              final followStatus = following == null
+                  ? context.l10n.tag_followUnknown
+                  : following
+                  ? context.l10n.tag_following
+                  : context.l10n.tag_notFollowing;
               return ListTile(
                 key: ValueKey(tag.name),
                 title: Text(tag.name),
@@ -198,9 +221,38 @@ class _NodeLocTagsPageState extends State<NodeLocTagsPage> {
                     ? null
                     : Text(context.l10n.tag_topicCount(count)),
                 selected: tag.name == widget.selectedTag,
-                trailing: tag.name == widget.selectedTag
-                    ? const Icon(Symbols.check_rounded)
-                    : null,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (tag.name == widget.selectedTag)
+                      const Icon(Symbols.check_rounded),
+                    if (_tags.canFollow)
+                      SwipeDismissiblePopupMenuButton<bool>(
+                        tooltip:
+                            '${context.l10n.tag_followAction}：$followStatus',
+                        enabled: !_tags.isFollowingPending(tag.name),
+                        onSelected: (value) =>
+                            unawaited(_setFollowing(tag.name, value)),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            enabled: false,
+                            child: Text(followStatus),
+                          ),
+                          CheckedPopupMenuItem(
+                            value: true,
+                            checked: following == true,
+                            child: Text(context.l10n.tag_follow),
+                          ),
+                          CheckedPopupMenuItem(
+                            value: false,
+                            checked: following == false,
+                            child: Text(context.l10n.tag_unfollow),
+                          ),
+                        ],
+                        icon: const Icon(Symbols.more_vert_rounded),
+                      ),
+                  ],
+                ),
                 onTap: () => Navigator.of(context).pop(tag),
               );
             },

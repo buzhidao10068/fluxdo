@@ -151,5 +151,12 @@
   "tag_searchWithCount": "搜尋標籤 (已選 {count})...",
   "tag_searchWithMax": "搜尋標籤 (已選 {selected}/{max})...",
   "tag_searchWithMin": "搜尋標籤 (已選 {selected}, 至少 {min})...",
-  "tag_topicCount": "{count} 個話題"
+  "tag_topicCount": "{count} 個話題",
+  "tag_followAction": "標籤關注操作",
+  "tag_follow": "關注標籤",
+  "tag_unfollow": "取消關注標籤",
+  "tag_following": "已關注",
+  "tag_notFollowing": "未關注",
+  "tag_followUnknown": "關注狀態未知",
+  "tag_followFailed": "標籤關注操作失敗，請重試"
 }

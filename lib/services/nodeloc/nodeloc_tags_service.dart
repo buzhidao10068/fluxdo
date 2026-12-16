@@ -11,6 +11,33 @@ final class NodeLocTagsService {
 
   NodeLocSession? get session => _transport.session;
 
+  Future<bool> setFollowing(
+    String name, {
+    required bool following,
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    final activeSession = session;
+    if (activeSession == null || scope.userId == null) {
+      throw const NodeLocStaleSessionException();
+    }
+    activeSession.requireCurrent(scope);
+    if (name.isEmpty) throw ArgumentError.value(name, 'name');
+    final response = await _transport.requestJson(
+      following ? 'PUT' : 'DELETE',
+      'tags/${Uri.encodeComponent(name)}/follow',
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 200,
+    );
+    if (response is! Map<String, dynamic> ||
+        response['name'] != name ||
+        response['following'] is! bool) {
+      throw const FormatException('NodeLoc 标签关注响应格式无效');
+    }
+    return response['following'] as bool;
+  }
+
   Future<List<NodeLocTag>> list({
     String? query,
     String? node,
