@@ -28,7 +28,12 @@ class _Adapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? body, [
     Future<void>? cancelFuture,
-  ]) => respond(options);
+  ]) async {
+    if (options.uri.path.endsWith('/me/node-blocks')) {
+      return _json({'nodes': []});
+    }
+    return respond(options);
+  }
 
   @override
   void close({bool force = false}) {}

@@ -1,5 +1,21 @@
 {
   "@@locale": "zh",
+  "category_nodeMembership": "节点成员",
+  "category_nodeJoin": "加入节点",
+  "category_nodeLeave": "退出节点",
+  "category_nodeJoined": "已加入",
+  "category_nodeNotJoined": "未加入",
+  "category_nodeFavorite": "节点收藏",
+  "category_nodeFavoriteAdd": "收藏节点",
+  "category_nodeFavoriteRemove": "取消收藏",
+  "category_nodeFavorited": "已收藏",
+  "category_nodeNotFavorited": "未收藏",
+  "category_nodeBlock": "节点屏蔽",
+  "category_nodeBlockAdd": "屏蔽节点",
+  "category_nodeBlockRemove": "取消屏蔽",
+  "category_nodeBlocked": "已屏蔽",
+  "category_nodeNotBlocked": "未屏蔽",
+  "category_nodeRelationFailed": "操作或状态读取失败，请重试。",
   "@category_loadFailed": {
     "placeholders": {
       "error": {

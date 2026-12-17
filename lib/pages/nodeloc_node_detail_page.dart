@@ -116,6 +116,85 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
         null => context.l10n.category_nodeNotificationUnknown,
       };
 
+  Widget _relations(NodeLocNodeDetailController controller) {
+    final l10n = context.l10n;
+    final session = _transport?.session;
+    final scope = session?.scope;
+    return Column(
+      children: [
+        for (final relation in NodeLocNodeRelation.values)
+          Builder(
+            builder: (context) {
+              final (title, onLabel, offLabel, yes, no) = switch (relation) {
+                NodeLocNodeRelation.membership => (
+                  l10n.category_nodeMembership,
+                  l10n.category_nodeJoin,
+                  l10n.category_nodeLeave,
+                  l10n.category_nodeJoined,
+                  l10n.category_nodeNotJoined,
+                ),
+                NodeLocNodeRelation.favorite => (
+                  l10n.category_nodeFavorite,
+                  l10n.category_nodeFavoriteAdd,
+                  l10n.category_nodeFavoriteRemove,
+                  l10n.category_nodeFavorited,
+                  l10n.category_nodeNotFavorited,
+                ),
+                NodeLocNodeRelation.block => (
+                  l10n.category_nodeBlock,
+                  l10n.category_nodeBlockAdd,
+                  l10n.category_nodeBlockRemove,
+                  l10n.category_nodeBlocked,
+                  l10n.category_nodeNotBlocked,
+                ),
+              };
+              final value = controller.relationValue(relation);
+              final error = controller.relationError(relation);
+              final state = switch (value) {
+                true => yes,
+                false => no,
+                null => l10n.category_nodePermissionUnknown,
+              };
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(title),
+                subtitle: Text(
+                  error == null
+                      ? state
+                      : '$state\n${error is NodeLocApiException ? error.message ?? l10n.category_nodeRelationFailed : l10n.category_nodeRelationFailed}',
+                ),
+                trailing: SwipeDismissiblePopupMenuButton<bool>(
+                  key: ValueKey((scope, relation)),
+                  tooltip: title,
+                  enabled: !controller.isRelationPending(relation),
+                  onSelected: (enabled) {
+                    if (identical(controller, _controller) &&
+                        scope != null &&
+                        session!.isCurrent(scope)) {
+                      unawaited(controller.setRelation(relation, enabled));
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: true,
+                      enabled: value != true,
+                      child: Text(onLabel),
+                    ),
+                    PopupMenuItem(
+                      value: false,
+                      enabled: value != false,
+                      child: Text(offLabel),
+                    ),
+                  ],
+                  icon: const Icon(Symbols.more_horiz_rounded),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     _closeController();
@@ -210,7 +289,12 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
                       child: Text(context.l10n.common_retry),
                     ),
                   )
-                : _NodeDetailContent(detail: detail),
+                : _NodeDetailContent(
+                    detail: detail,
+                    relations: controller.canSetNotification
+                        ? _relations(controller)
+                        : null,
+                  ),
           ),
         ),
       );
@@ -219,9 +303,10 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
 }
 
 class _NodeDetailContent extends StatelessWidget {
-  const _NodeDetailContent({required this.detail});
+  const _NodeDetailContent({required this.detail, this.relations});
 
   final NodeLocNodeDetail detail;
+  final Widget? relations;
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +321,7 @@ class _NodeDetailContent extends StatelessWidget {
         Text(node.name, style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 4),
         Text(node.slug, style: Theme.of(context).textTheme.bodySmall),
+        ?relations,
         if (node.description?.isNotEmpty ?? false) ...[
           const SizedBox(height: 20),
           _SectionTitle(l10n.category_nodeDescription),

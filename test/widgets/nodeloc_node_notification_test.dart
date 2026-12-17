@@ -15,6 +15,8 @@ import 'package:common_ui/common_ui.dart';
 final class _Adapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   ResponseBody? nextWriteResponse;
+  bool joined = false;
+  bool blocked = false;
 
   @override
   Future<ResponseBody> fetch(
@@ -23,6 +25,25 @@ final class _Adapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ]) async {
     requests.add(options);
+    final path = options.uri.path;
+    if (path.endsWith('/node-blocks')) {
+      return _json({
+        'nodes': [
+          if (blocked) {'slug': 'debug'},
+        ],
+      });
+    }
+    if (path.endsWith('/membership')) {
+      joined = options.method == 'PUT';
+      return ResponseBody.fromString('', 204);
+    }
+    if (path.endsWith('/favorite')) {
+      return _json({'favorite': options.method == 'PUT'});
+    }
+    if (path.endsWith('/block')) {
+      blocked = options.method == 'PUT';
+      return ResponseBody.fromString('', 204);
+    }
     if (options.method == 'PUT') {
       final response = nextWriteResponse;
       nextWriteResponse = null;
@@ -31,7 +52,7 @@ final class _Adapter implements HttpClientAdapter {
       return _json({'level': level, 'muted': level == 'muted'});
     }
     return _json({
-      'node': {'id': 15, 'slug': 'debug', 'name': 'Debug'},
+      'node': {'id': 15, 'slug': 'debug', 'name': 'Debug', 'joined': joined},
     });
   }
 
@@ -82,6 +103,54 @@ void main() {
       findsNothing,
     );
     expect(adapter.requests, hasLength(1));
+    for (final label in ['节点成员', '节点收藏', '节点屏蔽']) {
+      expect(find.byTooltip(label), findsNothing);
+    }
+  });
+
+  testWidgets('成员、收藏和屏蔽菜单独立操作，退出账号隐藏写入口', (tester) async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 7, bearerToken: 'test-account');
+    addTearDown(session.dispose);
+    final adapter = _Adapter();
+    await _open(tester, adapter, session: session);
+    expect(find.text('已收藏'), findsNothing);
+    for (final (menu, action, state) in [
+      ('节点成员', '加入节点', '已加入'),
+      ('节点收藏', '收藏节点', '已收藏'),
+      ('节点屏蔽', '屏蔽节点', '已屏蔽'),
+      ('节点成员', '退出节点', '未加入'),
+      ('节点收藏', '取消收藏', '未收藏'),
+      ('节点屏蔽', '取消屏蔽', '未屏蔽'),
+    ]) {
+      await tester.tap(find.byTooltip(menu));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PopupMenuItem<bool>, action));
+      await tester.pumpAndSettle();
+      expect(find.text(state), findsOneWidget);
+    }
+    final writes = adapter.requests.where((r) => r.method != 'GET').toList();
+    expect(writes.map((r) => r.method), [
+      'PUT',
+      'PUT',
+      'PUT',
+      'DELETE',
+      'DELETE',
+      'DELETE',
+    ]);
+    expect(writes.map((r) => r.uri.path.split('/').last), [
+      'membership',
+      'favorite',
+      'block',
+      'membership',
+      'favorite',
+      'block',
+    ]);
+    session.setAnonymous();
+    await tester.pumpAndSettle();
+    for (final label in ['节点成员', '节点收藏', '节点屏蔽']) {
+      expect(find.byTooltip(label), findsNothing);
+    }
   });
 
   testWidgets('节点菜单发送四种等级并仅按有效响应更新状态', (tester) async {
