@@ -87,6 +87,8 @@
   "post_firstPostNotice": "This is {username}'s first post — let's welcome them to the community!",
   "post_flagDescriptionHint": "Describe the issue...",
   "post_flagFailed": "Report failed, please retry",
+  "post_flagReasonRequired": "Please choose a report reason",
+  "post_flagNoteRequired": "Please add a note for this reason",
   "post_flagMessageUser": "Message @{username}",
   "post_flagNotifyModerators": "Notify moderators privately",
   "post_flagSubmitted": "Report submitted",

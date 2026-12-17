@@ -108,6 +108,8 @@
   },
   "post_flagDescriptionHint": "请描述具体问题...",
   "post_flagFailed": "举报失败，请稍后重试",
+  "post_flagReasonRequired": "请选择举报原因",
+  "post_flagNoteRequired": "请为此原因填写备注",
   "post_flagMessageUser": "向 @{username} 发送消息",
   "@post_flagMessageUser": {
     "placeholders": {

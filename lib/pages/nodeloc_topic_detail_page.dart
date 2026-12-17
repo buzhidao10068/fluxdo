@@ -25,7 +25,9 @@ import '../widgets/common/paged_list_footer.dart';
 import '../widgets/auth/nodeloc_auth_scope.dart';
 import '../widgets/nodeloc/nodeloc_poll_widget.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
+import '../widgets/nodeloc/nodeloc_post_report_sheet.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
+import '../widgets/common/app_bottom_sheet.dart';
 import 'nodeloc_reply_page.dart';
 import 'nodeloc_post_management_page.dart';
 import 'nodeloc_user_profile_page.dart';
@@ -56,6 +58,10 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   NodeLocTopicDetailController? _controller;
   String? _acceptLanguage;
   NodeLocAuthController? _auth;
+  NodeLocSession? _reportSession;
+  NodeLocSessionScope? _reportScope;
+  final _reportedPosts = <int>{};
+  final _reportingPosts = <int>{};
 
   @override
   void didChangeDependencies() {
@@ -79,6 +85,8 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
 
   void _replaceController(String language) {
     _closeController();
+    _reportedPosts.clear();
+    _reportingPosts.clear();
     final transport =
         _auth?.createTransport(_auth!.session, language) ??
         widget.createTransport?.call(language) ??
@@ -87,6 +95,9 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
           session: _ownedSession = NodeLocSession(NodeLocSiteConfig.production),
         );
     _transport = transport;
+    _reportSession = transport.session;
+    _reportScope = _reportSession?.scope;
+    _reportSession?.addListener(_onReportSessionChanged);
     _videos = NodeLocVideosService(transport);
     _images = NodeLocImages(
       transport.session ??
@@ -100,6 +111,9 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
   }
 
   void _closeController() {
+    _reportSession?.removeListener(_onReportSessionChanged);
+    _reportSession = null;
+    _reportScope = null;
     _images?.close(force: true);
     _images = null;
     _ownedMediaSession?.dispose();
@@ -117,6 +131,15 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
     _videos = null;
     _ownedSession?.dispose();
     _ownedSession = null;
+  }
+
+  void _onReportSessionChanged() {
+    final session = _reportSession;
+    if (session == null || identical(session.scope, _reportScope)) return;
+    _reportScope = session.scope;
+    _reportedPosts.clear();
+    _reportingPosts.clear();
+    if (mounted) setState(() {});
   }
 
   Future<void> _reply({int? postNumber}) async {
@@ -169,6 +192,52 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
         identical(controller, _controller) &&
         (scope == null || transport.session!.isCurrent(scope))) {
       await controller.refresh();
+    }
+  }
+
+  Future<void> _report(NodeLocTopicPost post) async {
+    final controller = _controller;
+    final transport = _transport;
+    final session = transport?.session;
+    if (controller == null ||
+        transport == null ||
+        session == null ||
+        !controller.signedIn ||
+        !post.canReport ||
+        _reportedPosts.contains(post.id) ||
+        !_reportingPosts.add(post.id)) {
+      return;
+    }
+    setState(() {});
+    final identity = controller.identity;
+    final scope = session.scope;
+    try {
+      final submitted = await AppBottomSheet.show<bool>(
+        context: context,
+        style: AppSheetStyle.card,
+        title: context.l10n.post_flagTitle,
+        builder: (_) => NodeLocPostReportSheet(
+          postId: post.id,
+          transport: transport,
+          scope: scope,
+        ),
+      );
+      if (submitted == true &&
+          mounted &&
+          identical(controller, _controller) &&
+          identical(identity, controller.identity) &&
+          session.isCurrent(scope)) {
+        _reportedPosts.add(post.id);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.post_flagSubmitted)),
+        );
+      }
+    } finally {
+      // 会话切换时状态集合已清空。旧请求结束后不能清掉新会话对同一帖子的状态。
+      if (identical(controller, _controller) && session.isCurrent(scope)) {
+        _reportingPosts.remove(post.id);
+      }
+      if (mounted) setState(() {});
     }
   }
 
@@ -291,6 +360,9 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
                     createTransport: widget.createTransport,
                     onReply: _reply,
                     onManage: _manage,
+                    onReport: _report,
+                    reportedPosts: _reportedPosts,
+                    reportingPosts: _reportingPosts,
                   ),
           ),
         ),
@@ -357,6 +429,9 @@ class _TopicDetailContent extends StatefulWidget {
     this.createTransport,
     required this.onReply,
     required this.onManage,
+    required this.onReport,
+    required this.reportedPosts,
+    required this.reportingPosts,
   });
 
   final NodeLocTopicDetail detail;
@@ -368,6 +443,9 @@ class _TopicDetailContent extends StatefulWidget {
   final NodeLocApiTransport Function(String acceptLanguage)? createTransport;
   final Future<void> Function({int? postNumber}) onReply;
   final Future<void> Function(NodeLocTopicPost post) onManage;
+  final Future<void> Function(NodeLocTopicPost post) onReport;
+  final Set<int> reportedPosts;
+  final Set<int> reportingPosts;
 
   @override
   State<_TopicDetailContent> createState() => _TopicDetailContentState();
@@ -748,6 +826,16 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                               onPressed: () => widget.onManage(post),
                               child: Text(context.l10n.nodeLoc_postManagement),
                             ),
+                            if (controller.signedIn &&
+                                post.canReport &&
+                                !widget.reportedPosts.contains(post.id))
+                              TextButton(
+                                onPressed:
+                                    widget.reportingPosts.contains(post.id)
+                                    ? null
+                                    : () => widget.onReport(post),
+                                child: Text(context.l10n.post_flagTitle),
+                              ),
                             if (canManageAnswer)
                               IconButton(
                                 onPressed: controller.answerBusy

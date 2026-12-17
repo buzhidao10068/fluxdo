@@ -51,6 +51,8 @@
   },
   "post_flagDescriptionHint": "請描述具體問題...",
   "post_flagFailed": "舉報失敗，請稍後重試",
+  "post_flagReasonRequired": "請選擇檢舉原因",
+  "post_flagNoteRequired": "請為此原因填寫備註",
   "boost_flagAlreadyReported": "你已經舉報過這條 Boost",
   "boost_danmaku": "彈幕",
   "boost_danmakuDismiss": "暫時關閉此貼彈幕",
