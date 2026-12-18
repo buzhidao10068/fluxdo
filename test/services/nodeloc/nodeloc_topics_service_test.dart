@@ -10,6 +10,7 @@ import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_topics_controller.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_topics_service.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_users_service.dart';
 
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.respond);
@@ -53,6 +54,54 @@ NodeLocApiTransport _transport(
 );
 
 void main() {
+  test('屏蔽关系变化刷新现有列表并丢弃旧分页游标', () async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 1, bearerToken: 'account-a');
+    final requests = <RequestOptions>[];
+    var blocked = false;
+    final transport = NodeLocApiTransport(
+      acceptLanguage: 'zh',
+      session: session,
+      adapter: _Adapter((options) async {
+        requests.add(options);
+        if (options.uri.path.endsWith('/block')) {
+          blocked = true;
+          return ResponseBody.fromString('', 204);
+        }
+        if (options.uri.path.endsWith('/topics')) {
+          return _page([
+            if (!blocked) {'id': 1},
+            {'id': 2},
+          ], blocked ? 'fresh-cursor' : 'stale-cursor');
+        }
+        throw StateError('Unexpected request ${options.uri.path}');
+      }),
+    );
+    final topics = NodeLocTopicsController(NodeLocTopicsService(transport));
+    addTearDown(session.dispose);
+    addTearDown(transport.close);
+    addTearDown(topics.dispose);
+
+    await topics.refresh();
+    expect(topics.topics.map((topic) => topic.id), [1, 2]);
+    final refreshed = Completer<void>();
+    topics.addListener(() {
+      if (!topics.isLoading &&
+          topics.topics.length == 1 &&
+          !refreshed.isCompleted) {
+        refreshed.complete();
+      }
+    });
+    await NodeLocUsersService(transport)
+        .setBlocked('target', true, scope: session.scope);
+    await refreshed.future;
+    expect(topics.topics.map((topic) => topic.id), [2]);
+    expect(topics.hasMore, isTrue);
+    await topics.loadMore();
+    expect(requests.last.uri.queryParameters['cursor'], 'fresh-cursor');
+    expect(topics.topics.map((topic) => topic.id), [2]);
+  });
+
   test('偏移只接受非负整数，缺省和 null 表示末页', () {
     for (final offset in <Object>[-1, 1.5, '30', true, [], {}]) {
       expect(

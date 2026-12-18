@@ -17,6 +17,7 @@ enum NodeLocPostLocation { found, missing, failed, cancelled }
 final class NodeLocTopicDetailController extends ChangeNotifier {
   NodeLocTopicDetailController(this._service, this.topicId) {
     _service.session?.addListener(_onSessionChanged);
+    _service.session?.userBlockChanges.addListener(_onUserBlockChanged);
   }
 
   final NodeLocTopicDetailService _service;
@@ -699,6 +700,8 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
     return NodeLocPostLocation.cancelled;
   }
 
+  void _onUserBlockChanged() => unawaited(refresh());
+
   void _onSessionChanged() {
     _finishReading();
     for (final polls in _polls.values) {
@@ -715,6 +718,7 @@ final class NodeLocTopicDetailController extends ChangeNotifier {
   void dispose() {
     _finishReading();
     _service.session?.removeListener(_onSessionChanged);
+    _service.session?.userBlockChanges.removeListener(_onUserBlockChanged);
     _resetVotes(cancelWrites: false);
     _clearPostState();
     _identity = Object();

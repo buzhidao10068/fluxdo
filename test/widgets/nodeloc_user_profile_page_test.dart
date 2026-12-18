@@ -68,6 +68,106 @@ Future<void> _open(WidgetTester tester, Widget home) async {
 }
 
 void main() {
+  for (final compact in [false, true]) {
+    testWidgets('资料页与卡片屏蔽、解除后回读：$compact', (tester) async {
+      final session = NodeLocSession(NodeLocSiteConfig.production)
+        ..setAccount(userId: 1, bearerToken: 'account-a');
+      addTearDown(session.dispose);
+      final adapter = _Adapter()
+        ..responses.addAll([
+          _json(_profile(user: {'viewer_blocked': false})),
+          ResponseBody.fromString('', 204),
+          _json(_profile(user: {'viewer_blocked': true})),
+          ResponseBody.fromString('', 204),
+          _json(_profile(user: {'viewer_blocked': false})),
+          _json(_profile(user: {'viewer_blocked': false})),
+          _json(_profile(user: {'viewer_blocked': false})),
+        ]);
+      NodeLocApiTransport transport(String language) => NodeLocApiTransport(
+        acceptLanguage: language,
+        session: session,
+        adapter: adapter,
+      );
+      await _open(
+        tester,
+        compact
+            ? Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showNodeLocUserCard(
+                      context,
+                      username: 'reader',
+                      createTransport: transport,
+                    ),
+                    child: const Text('打开卡片'),
+                  ),
+                ),
+              )
+            : NodeLocUserProfilePage(
+                username: 'reader',
+                createTransport: transport,
+              ),
+      );
+      if (compact) {
+        await tester.tap(find.text('打开卡片'));
+        await tester.pumpAndSettle();
+      }
+      final block = find.byKey(const ValueKey('nodeloc-user-block'));
+      expect(find.text('屏蔽用户'), findsOneWidget);
+      // viewer_following 缺失不影响独立的屏蔽入口。
+      expect(find.byKey(const ValueKey('nodeloc-user-follow')), findsNothing);
+      await tester.tap(block);
+      await tester.pumpAndSettle();
+      expect(find.text('解除屏蔽'), findsOneWidget);
+      await tester.tap(block);
+      await tester.pumpAndSettle();
+      expect(find.text('屏蔽用户'), findsOneWidget);
+      expect(adapter.requests.map((r) => r.method), [
+        'GET',
+        'PUT',
+        'GET',
+        'DELETE',
+        'GET',
+      ]);
+      session.setAnonymous();
+      await tester.pumpAndSettle();
+      expect(block, findsNothing);
+      session.setAccount(userId: 7, bearerToken: 'account-b');
+      await tester.pumpAndSettle();
+      expect(block, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('屏蔽拒绝展示服务端原因，状态不伪装成成功', (tester) async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 1, bearerToken: 'account-a');
+    addTearDown(session.dispose);
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json(_profile(user: {'viewer_blocked': false})),
+        _json({
+          'error': {'code': 'rejected', 'message': '不能屏蔽自己'},
+        }, status: 422),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: (language) => NodeLocApiTransport(
+          acceptLanguage: language,
+          session: session,
+          adapter: adapter,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('nodeloc-user-block')));
+    await tester.pumpAndSettle();
+    expect(find.text('不能屏蔽自己'), findsOneWidget);
+    expect(find.text('屏蔽用户'), findsOneWidget);
+    expect(find.text('解除屏蔽'), findsNothing);
+  });
+
   testWidgets('粉丝与关注入口按需加载，列表用户可进入资料', (tester) async {
     final adapter = _Adapter()
       ..responses.addAll([

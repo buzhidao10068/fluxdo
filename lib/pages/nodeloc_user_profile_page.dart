@@ -176,15 +176,17 @@ class _UserViewState extends State<_UserView> {
         child: profile == null
             ? AppEmptyState(
                 icon: const Icon(Symbols.person_rounded),
-                title: switch (controller.error) {
-                  NodeLocApiException(statusCode: 404) =>
-                    context.l10n.user_nodeLocNotFound,
-                  NodeLocApiException(statusCode: 401) =>
-                    context.l10n.network_unauthorized,
-                  NodeLocApiException(statusCode: 403) =>
-                    context.l10n.network_forbidden,
-                  _ => context.l10n.user_nodeLocLoadFailed,
-                },
+                title: controller.blockReadbackPending
+                    ? context.l10n.user_nodeLocBlockReadbackPending
+                    : switch (controller.error) {
+                        NodeLocApiException(statusCode: 404) =>
+                          context.l10n.user_nodeLocNotFound,
+                        NodeLocApiException(statusCode: 401) =>
+                          context.l10n.network_unauthorized,
+                        NodeLocApiException(statusCode: 403) =>
+                          context.l10n.network_forbidden,
+                        _ => context.l10n.user_nodeLocLoadFailed,
+                      },
                 action: FilledButton(
                   onPressed: controller.refresh,
                   child: Text(context.l10n.common_retry),
@@ -213,7 +215,7 @@ class _UserViewState extends State<_UserView> {
                 final follows = _follows[_selectedFollows];
                 return IconButton(
                   onPressed:
-                      (controller.changingFollow ||
+                      (controller.changingRelation ||
                           (follows?.busy ??
                               records?.busy ??
                               controller.isLoading) ||
@@ -428,6 +430,31 @@ class _UserViewState extends State<_UserView> {
                     : l10n.userProfile_follow,
               ),
             ),
+        if (_transport!.session?.scope.userId case final int userId)
+          if (userId != profile.id && profile.viewerBlocked != null)
+            FilledButton.tonal(
+              key: const ValueKey('nodeloc-user-block'),
+              onPressed: _controller!.canChangeBlock
+                  ? _controller!.toggleBlock
+                  : null,
+              child: Text(
+                profile.viewerBlocked!
+                    ? l10n.user_nodeLocUnblock
+                    : l10n.user_nodeLocBlock,
+              ),
+            ),
+        if (_controller!.blockError case final Exception error)
+          Text(switch (error) {
+            NodeLocApiException(:final message)
+                when message != null && message.trim().isNotEmpty =>
+              message,
+            NodeLocApiException(statusCode: 401) => l10n.network_unauthorized,
+            NodeLocApiException(statusCode: 403) => l10n.network_forbidden,
+            NodeLocApiException(statusCode: 404) => l10n.user_nodeLocNotFound,
+            NodeLocApiException(statusCode: 429) => l10n.network_rateLimited,
+            FormatException() => l10n.user_nodeLocBlockReadbackMismatch,
+            _ => l10n.user_nodeLocBlockFailed,
+          }),
         if (_controller!.followError != null)
           Text(switch (_controller!.followError) {
             NodeLocApiException(statusCode: 401) => l10n.network_unauthorized,

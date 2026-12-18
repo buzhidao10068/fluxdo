@@ -167,6 +167,7 @@ final class NodeLocTopicPost {
     this.replyToPostNumber,
     this.authorId,
     this.author,
+    this.authorBlocked = false,
     this.authorTitle,
     this.authorTitleStyle,
     this.authorTitleSource,
@@ -185,6 +186,7 @@ final class NodeLocTopicPost {
   final int? replyToPostNumber;
   final int? authorId;
   final String? author;
+  final bool authorBlocked;
   final String? authorTitle;
   final NodeLocTitleStyle? authorTitleStyle;
   final String? authorTitleSource;
@@ -204,6 +206,7 @@ final class NodeLocTopicPost {
         replyToPostNumber: replyToPostNumber,
         authorId: authorId,
         author: author,
+        authorBlocked: authorBlocked,
         authorTitle: authorTitle,
         authorTitleStyle: authorTitleStyle,
         authorTitleSource: authorTitleSource,
@@ -260,6 +263,7 @@ final class NodeLocTopicPost {
           : null,
       authorId: json['author_id'] is int ? json['author_id'] as int : null,
       author: json['author'] as String?,
+      authorBlocked: json['author_blocked'] == true,
       authorTitle: json['author_title'] as String?,
       authorTitleStyle: NodeLocTitleStyle.fromJson(json['author_title_style']),
       authorTitleSource: json['author_title_source'] is String

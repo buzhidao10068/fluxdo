@@ -12,6 +12,27 @@ final class NodeLocUsersService {
   final NodeLocApiTransport _transport;
   NodeLocSession? get session => _transport.session;
 
+  Future<void> setBlocked(
+    String username,
+    bool blocked, {
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (username.trim().isEmpty) {
+      throw ArgumentError.value(username, 'username');
+    }
+    if (scope.userId == null) throw StateError('屏蔽操作需要登录');
+    await _transport.requestJson(
+      blocked ? 'PUT' : 'DELETE',
+      'users/${Uri.encodeComponent(username)}/block',
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 204,
+    );
+    // 内容是否折叠、列表如何过滤，均由各自接口的最新响应决定。
+    session?.notifyUserBlockChanged(scope);
+  }
+
   Future<void> setFollowing(
     String username,
     bool following, {

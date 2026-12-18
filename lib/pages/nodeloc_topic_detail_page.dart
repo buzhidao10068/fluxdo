@@ -455,6 +455,7 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
     with WidgetsBindingObserver {
   final _scrollController = ScrollController();
   final _listController = ListController();
+  final _expandedBlockedPosts = <int>{};
   Timer? _readingTimer;
   Timer? _activeWindow;
   bool _observationScheduled = false;
@@ -779,6 +780,9 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                   );
                 }
                 final post = detail.posts[index];
+                final blockedContentFolded =
+                    post.authorBlocked &&
+                    !_expandedBlockedPosts.contains(post.id);
                 final canReply =
                     controller.permissions.canReply && !detail.topic.closed;
                 final bookmarked = controller.signedIn
@@ -817,157 +821,171 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                             ],
                           ),
                         ),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            TextButton(
-                              onPressed: () => widget.onManage(post),
-                              child: Text(context.l10n.nodeLoc_postManagement),
-                            ),
-                            if (controller.signedIn &&
-                                post.canReport &&
-                                !widget.reportedPosts.contains(post.id))
+                      if (blockedContentFolded)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _expandedBlockedPosts.add(post.id);
+                          }),
+                          child: Text(
+                            context.l10n.user_nodeLocBlockedContentExpand,
+                          ),
+                        )
+                      else ...[
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
                               TextButton(
-                                onPressed:
-                                    widget.reportingPosts.contains(post.id)
-                                    ? null
-                                    : () => widget.onReport(post),
-                                child: Text(context.l10n.post_flagTitle),
-                              ),
-                            if (canManageAnswer)
-                              IconButton(
-                                onPressed: controller.answerBusy
-                                    ? null
-                                    : () => controller.setAccepted(
-                                        post,
-                                        accepted: !accepted,
-                                      ),
-                                tooltip: accepted
-                                    ? context.l10n.post_unacceptSolution
-                                    : context.l10n.post_acceptSolution,
-                                icon: Icon(
-                                  Symbols.check_circle_rounded,
-                                  fill: accepted ? 1 : 0,
-                                ),
-                              )
-                            else if (accepted)
-                              Tooltip(
-                                message: context.l10n.post_solutionAccepted,
-                                child: const Icon(
-                                  Symbols.check_circle_rounded,
-                                  fill: 1,
+                                onPressed: () => widget.onManage(post),
+                                child: Text(
+                                  context.l10n.nodeLoc_postManagement,
                                 ),
                               ),
-                            if (vote != null)
-                              for (final direction
-                                  in NodeLocVoteDirection.values)
-                                _VoteButton(
-                                  vote: vote,
-                                  direction: direction,
-                                  ownPost: controller.isOwnPost(post),
-                                  onPressed: canVote
-                                      ? () => controller.toggleVote(
+                              if (controller.signedIn &&
+                                  post.canReport &&
+                                  !widget.reportedPosts.contains(post.id))
+                                TextButton(
+                                  onPressed:
+                                      widget.reportingPosts.contains(post.id)
+                                      ? null
+                                      : () => widget.onReport(post),
+                                  child: Text(context.l10n.post_flagTitle),
+                                ),
+                              if (canManageAnswer)
+                                IconButton(
+                                  onPressed: controller.answerBusy
+                                      ? null
+                                      : () => controller.setAccepted(
                                           post,
-                                          direction,
-                                        )
-                                      : null,
-                                ),
-                            if (bookmarked != null && !unconfirmed)
-                              IconButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => controller.toggleBookmark(post),
-                                tooltip: bookmarked
-                                    ? context.l10n.bookmark_nodeLocRemove
-                                    : context.l10n.bookmark_nodeLocAdd,
-                                icon: Icon(
-                                  bookmarked
-                                      ? Symbols.bookmark_rounded
-                                      : Symbols.bookmark_border_rounded,
-                                  fill: bookmarked ? 1 : 0,
-                                ),
-                              ),
-                            if (canReply)
-                              TextButton.icon(
-                                onPressed: () =>
-                                    _reply(postNumber: post.postNumber),
-                                icon: const Icon(Symbols.reply_rounded),
-                                label: Text(
-                                  context.l10n.nodeLoc_replyPost(
-                                    post.postNumber,
+                                          accepted: !accepted,
+                                        ),
+                                  tooltip: accepted
+                                      ? context.l10n.post_unacceptSolution
+                                      : context.l10n.post_acceptSolution,
+                                  icon: Icon(
+                                    Symbols.check_circle_rounded,
+                                    fill: accepted ? 1 : 0,
+                                  ),
+                                )
+                              else if (accepted)
+                                Tooltip(
+                                  message: context.l10n.post_solutionAccepted,
+                                  child: const Icon(
+                                    Symbols.check_circle_rounded,
+                                    fill: 1,
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (controller.answerError(post.id) case final error?)
-                        Text(
-                          [
-                            context.l10n.nodeLoc_answerUnconfirmed,
-                            if (error is NodeLocApiException) ?error.message,
-                          ].join('\n'),
-                        ),
-                      if (controller.voteRetrySeconds(post.id)
-                          case final seconds?)
-                        Text(context.l10n.nodeLoc_replyRateLimited(seconds))
-                      else if (controller.voteError(post.id) case final error?)
-                        Text(
-                          [
-                            if (controller.voteUnconfirmed(post.id))
-                              context.l10n.nodeLoc_voteUnconfirmed
-                            else
-                              context.l10n.nodeLoc_voteFailed,
-                            if (error is NodeLocApiException) ?error.message,
-                          ].join('\n'),
-                        ),
-                      if (controller.bookmarkError(post.id) case final error?)
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              [
-                                _restrictionTitle(
-                                  context,
-                                  error,
-                                  fallback:
-                                      error is NodeLocApiException &&
-                                          error.statusCode == 404
-                                      ? context.l10n.network_notFound
-                                      : context
-                                            .l10n
-                                            .bookmark_nodeLocUnconfirmed,
+                              if (vote != null)
+                                for (final direction
+                                    in NodeLocVoteDirection.values)
+                                  _VoteButton(
+                                    vote: vote,
+                                    direction: direction,
+                                    ownPost: controller.isOwnPost(post),
+                                    onPressed: canVote
+                                        ? () => controller.toggleVote(
+                                            post,
+                                            direction,
+                                          )
+                                        : null,
+                                  ),
+                              if (bookmarked != null && !unconfirmed)
+                                IconButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => controller.toggleBookmark(post),
+                                  tooltip: bookmarked
+                                      ? context.l10n.bookmark_nodeLocRemove
+                                      : context.l10n.bookmark_nodeLocAdd,
+                                  icon: Icon(
+                                    bookmarked
+                                        ? Symbols.bookmark_rounded
+                                        : Symbols.bookmark_border_rounded,
+                                    fill: bookmarked ? 1 : 0,
+                                  ),
                                 ),
-                                if (error is NodeLocApiException)
-                                  ?error.message,
-                              ].join('\n'),
-                            ),
-                            if (unconfirmed)
-                              TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => controller.toggleBookmark(post),
-                                child: Text(context.l10n.common_retry),
+                              if (canReply)
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _reply(postNumber: post.postNumber),
+                                  icon: const Icon(Symbols.reply_rounded),
+                                  label: Text(
+                                    context.l10n.nodeLoc_replyPost(
+                                      post.postNumber,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (controller.answerError(post.id) case final error?)
+                          Text(
+                            [
+                              context.l10n.nodeLoc_answerUnconfirmed,
+                              if (error is NodeLocApiException) ?error.message,
+                            ].join('\n'),
+                          ),
+                        if (controller.voteRetrySeconds(post.id)
+                            case final seconds?)
+                          Text(context.l10n.nodeLoc_replyRateLimited(seconds))
+                        else if (controller.voteError(post.id)
+                            case final error?)
+                          Text(
+                            [
+                              if (controller.voteUnconfirmed(post.id))
+                                context.l10n.nodeLoc_voteUnconfirmed
+                              else
+                                context.l10n.nodeLoc_voteFailed,
+                              if (error is NodeLocApiException) ?error.message,
+                            ].join('\n'),
+                          ),
+                        if (controller.bookmarkError(post.id) case final error?)
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                [
+                                  _restrictionTitle(
+                                    context,
+                                    error,
+                                    fallback:
+                                        error is NodeLocApiException &&
+                                            error.statusCode == 404
+                                        ? context.l10n.network_notFound
+                                        : context
+                                              .l10n
+                                              .bookmark_nodeLocUnconfirmed,
+                                  ),
+                                  if (error is NodeLocApiException)
+                                    ?error.message,
+                                ].join('\n'),
                               ),
-                          ],
+                              if (unconfirmed)
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => controller.toggleBookmark(post),
+                                  child: Text(context.l10n.common_retry),
+                                ),
+                            ],
+                          ),
+                        NodeLocPostContent(
+                          html: post.html,
+                          pollBuilder: (context, node) => NodeLocPollWidget(
+                            controller: controller.pollsFor(post.id),
+                            name: node.pollName,
+                            title: node.title,
+                            enabled:
+                                post.pollActionable &&
+                                !detail.topic.closed &&
+                                controller.actionError?.statusCode != 401,
+                          ),
+                          images: widget.images,
+                          videos: widget.videos,
+                          site: widget.site,
                         ),
-                      NodeLocPostContent(
-                        html: post.html,
-                        pollBuilder: (context, node) => NodeLocPollWidget(
-                          controller: controller.pollsFor(post.id),
-                          name: node.pollName,
-                          title: node.title,
-                          enabled:
-                              post.pollActionable &&
-                              !detail.topic.closed &&
-                              controller.actionError?.statusCode != 401,
-                        ),
-                        images: widget.images,
-                        videos: widget.videos,
-                        site: widget.site,
-                      ),
+                      ],
                     ],
                   ),
                 );

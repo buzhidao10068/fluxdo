@@ -34,11 +34,18 @@ final class NodeLocSession extends ChangeNotifier {
   final NodeLocSiteConfig site;
   final notificationReadCooldown = NodeLocReadCooldown();
   final historyCooldown = NodeLocReadCooldown();
+  final _userBlockChanges = ChangeNotifier();
   late NodeLocSessionScope _scope;
   String? _bearerToken;
   bool _disposed = false;
 
   NodeLocSessionScope get scope => _scope;
+  Listenable get userBlockChanges => _userBlockChanges;
+
+  /// 屏蔽写入成功后让内容重新回读，不将关系变化当作身份切换。
+  void notifyUserBlockChanged(NodeLocSessionScope scope) {
+    if (isCurrent(scope)) _userBlockChanges.notifyListeners();
+  }
 
   void setAccount({required int userId, required String bearerToken}) {
     if (site.apiOrigin.scheme != 'https') {
@@ -108,6 +115,7 @@ final class NodeLocSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _userBlockChanges.dispose();
     notificationReadCooldown.dispose();
     historyCooldown.dispose();
     super.dispose();

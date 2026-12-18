@@ -15,6 +15,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
     this._tag,
   }) {
     _service.session?.addListener(_onSessionChanged);
+    _service.session?.userBlockChanges.addListener(_onSessionChanged);
   }
 
   final NodeLocTopicsService _service;
@@ -156,6 +157,7 @@ final class NodeLocTopicsController extends ChangeNotifier {
   @override
   void dispose() {
     _service.session?.removeListener(_onSessionChanged);
+    _service.session?.userBlockChanges.removeListener(_onSessionChanged);
     _invalidateRequests();
     super.dispose();
   }
