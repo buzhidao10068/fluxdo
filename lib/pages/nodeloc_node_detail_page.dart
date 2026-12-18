@@ -12,6 +12,7 @@ import '../services/nodeloc/nodeloc_auth_controller.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_node_detail_controller.dart';
+import 'nodeloc_node_review_page.dart';
 import '../services/nodeloc/nodeloc_nodes_service.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
@@ -294,6 +295,22 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
                     relations: controller.canSetNotification
                         ? _relations(controller)
                         : null,
+                    reviewAction:
+                        session?.scope.userId != null &&
+                            detail.permissions.moderate == true
+                        ? FilledButton.tonalIcon(
+                            onPressed: () => Navigator.of(context).push(
+                              InteractionPageRoute(
+                                builder: (_) => NodeLocNodeReviewPage(
+                                  slug: widget.slug,
+                                  createTransport: widget.createTransport,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Symbols.fact_check_rounded),
+                            label: Text(context.l10n.category_nodeReviewOpen),
+                          )
+                        : null,
                   ),
           ),
         ),
@@ -303,10 +320,15 @@ class _NodeLocNodeDetailPageState extends State<NodeLocNodeDetailPage> {
 }
 
 class _NodeDetailContent extends StatelessWidget {
-  const _NodeDetailContent({required this.detail, this.relations});
+  const _NodeDetailContent({
+    required this.detail,
+    this.relations,
+    this.reviewAction,
+  });
 
   final NodeLocNodeDetail detail;
   final Widget? relations;
+  final Widget? reviewAction;
 
   @override
   Widget build(BuildContext context) {
@@ -400,6 +422,7 @@ class _NodeDetailContent extends StatelessWidget {
           l10n.category_nodePermissionModerate,
           permissions.moderate,
         ),
+        if (reviewAction != null) ...[const SizedBox(height: 8), reviewAction!],
       ],
     );
   }
