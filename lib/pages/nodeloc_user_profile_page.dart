@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/s.dart';
 import '../models/nodeloc_user_profile.dart';
+import '../models/nodeloc_user_follows.dart';
 import '../models/nodeloc_user_records.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
@@ -12,6 +13,7 @@ import '../services/nodeloc/nodeloc_images.dart';
 import '../services/nodeloc/nodeloc_session.dart';
 import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_user_profile_controller.dart';
+import '../services/nodeloc/nodeloc_user_follows_controller.dart';
 import '../services/nodeloc/nodeloc_user_records_controller.dart';
 import '../services/nodeloc/nodeloc_users_service.dart';
 import '../utils/time_utils.dart';
@@ -19,6 +21,7 @@ import '../widgets/common/app_bottom_sheet.dart';
 import '../widgets/nodeloc/nodeloc_post_content.dart';
 import '../widgets/nodeloc/nodeloc_user_title.dart';
 import '../widgets/nodeloc/nodeloc_user_records.dart';
+import '../widgets/nodeloc/nodeloc_user_follows.dart';
 import 'nodeloc_node_detail_page.dart';
 
 /// 卡片和完整资料共用原生接口；退出弹层后才打开资料路由。
@@ -92,6 +95,8 @@ class _UserViewState extends State<_UserView> {
   NodeLocUserProfileController? _controller;
   String? _language;
   NodeLocUserRecordKind? _selectedRecords;
+  NodeLocUserFollowKind? _selectedFollows;
+  final _follows = <NodeLocUserFollowKind, NodeLocUserFollowsController>{};
   final _records = <NodeLocUserRecordKind, NodeLocUserRecordsController>{};
 
   @override
@@ -130,6 +135,11 @@ class _UserViewState extends State<_UserView> {
   }
 
   void _closeController() {
+    for (final controller in _follows.values) {
+      controller.dispose();
+    }
+    _follows.clear();
+    _selectedFollows = null;
     for (final controller in _records.values) {
       controller.dispose();
     }
@@ -194,14 +204,25 @@ class _UserViewState extends State<_UserView> {
           title: Text(context.l10n.user_nodeLocProfile),
           actions: [
             ListenableBuilder(
-              listenable: _records[_selectedRecords] ?? controller,
+              listenable:
+                  _follows[_selectedFollows] ??
+                  _records[_selectedRecords] ??
+                  controller,
               builder: (context, _) {
                 final records = _records[_selectedRecords];
+                final follows = _follows[_selectedFollows];
                 return IconButton(
-                  onPressed: (records?.busy ?? controller.isLoading)
+                  onPressed:
+                      (controller.changingFollow ||
+                          (follows?.busy ??
+                              records?.busy ??
+                              controller.isLoading) ||
+                          (follows?.rateLimited ?? false))
                       ? null
                       : () {
-                          if (records == null) {
+                          if (follows != null) {
+                            follows.refresh();
+                          } else if (records == null) {
                             controller.refresh();
                           } else {
                             records.refresh();
@@ -230,15 +251,34 @@ class _UserViewState extends State<_UserView> {
     return Column(
       children: [
         DropdownButton<int>(
-          value: _selectedRecords == null ? -1 : _selectedRecords!.index,
+          value: _selectedFollows != null
+              ? NodeLocUserRecordKind.values.length + _selectedFollows!.index
+              : _selectedRecords?.index ?? -1,
           items: [
             DropdownMenuItem(value: -1, child: Text(l10n.userProfile_overview)),
             for (final kind in NodeLocUserRecordKind.values)
               DropdownMenuItem(value: kind.index, child: Text(label(kind))),
+            for (final kind in NodeLocUserFollowKind.values)
+              DropdownMenuItem(
+                value: NodeLocUserRecordKind.values.length + kind.index,
+                child: Text(
+                  kind == NodeLocUserFollowKind.followers
+                      ? l10n.userProfile_followers
+                      : l10n.userProfile_following,
+                ),
+              ),
           ],
           onChanged: (value) {
             if (value == null) return;
+            if (value >= NodeLocUserRecordKind.values.length) {
+              _selectFollows(
+                NodeLocUserFollowKind.values[value -
+                    NodeLocUserRecordKind.values.length],
+              );
+              return;
+            }
             setState(() {
+              _selectedFollows = null;
               _selectedRecords = value == -1
                   ? null
                   : NodeLocUserRecordKind.values[value];
@@ -257,7 +297,28 @@ class _UserViewState extends State<_UserView> {
           },
         ),
         Expanded(
-          child: _selectedRecords == null
+          child: _selectedFollows != null
+              ? NodeLocUserFollows(
+                  key: ValueKey(_selectedFollows),
+                  controller: _follows[_selectedFollows]!,
+                  avatarBuilder: (user) => user.avatarUrl == null
+                      ? _avatarFallback()
+                      : _image(
+                          user.avatarUrl!,
+                          width: 56,
+                          height: 56,
+                          avatar: true,
+                        ),
+                  onOpenUser: (username) => Navigator.of(context).push<void>(
+                    InteractionPageRoute(
+                      builder: (_) => NodeLocUserProfilePage(
+                        username: username,
+                        createTransport: widget.createTransport,
+                      ),
+                    ),
+                  ),
+                )
+              : _selectedRecords == null
               ? _content(context, profile)
               : NodeLocUserRecords(
                   key: ValueKey(_selectedRecords),
@@ -267,6 +328,21 @@ class _UserViewState extends State<_UserView> {
         ),
       ],
     );
+  }
+
+  void _selectFollows(NodeLocUserFollowKind kind) {
+    setState(() {
+      _selectedRecords = null;
+      _selectedFollows = kind;
+      _follows.putIfAbsent(
+        kind,
+        () => NodeLocUserFollowsController(
+          NodeLocUsersService(_transport!),
+          widget.username,
+          kind,
+        )..refresh(),
+      );
+    });
   }
 
   Widget _content(BuildContext context, NodeLocUserProfile profile) {
@@ -279,8 +355,6 @@ class _UserViewState extends State<_UserView> {
       (l10n.user_nodeLocPosts, stats.postCount),
       (l10n.user_nodeLocVisitDays, stats.daysVisited),
       (l10n.user_nodeLocVotes, stats.votesReceived),
-      (l10n.userProfile_followers, profile.followerCount),
-      (l10n.userProfile_following, profile.followingCount),
       (
         l10n.user_nodeLocAchievements,
         profile.achievementsUnlocked ?? profile.achievementCount,
@@ -341,6 +415,26 @@ class _UserViewState extends State<_UserView> {
             ),
           ],
         ),
+        if (_transport!.session?.scope.userId case final int userId)
+          if (userId != profile.id && profile.viewerFollowing != null)
+            FilledButton.tonal(
+              key: const ValueKey('nodeloc-user-follow'),
+              onPressed: _controller!.canChangeFollow
+                  ? _controller!.toggleFollow
+                  : null,
+              child: Text(
+                profile.viewerFollowing!
+                    ? l10n.userProfile_followed
+                    : l10n.userProfile_follow,
+              ),
+            ),
+        if (_controller!.followError != null)
+          Text(switch (_controller!.followError) {
+            NodeLocApiException(statusCode: 401) => l10n.network_unauthorized,
+            NodeLocApiException(statusCode: 403) => l10n.network_forbidden,
+            NodeLocApiException(statusCode: 429) => l10n.network_rateLimited,
+            _ => l10n.common_failed,
+          }),
         if (widget.compact) ...[
           const SizedBox(height: 12),
           FilledButton.tonal(
@@ -374,6 +468,21 @@ class _UserViewState extends State<_UserView> {
             title: Text(label),
             trailing: Text('$value'),
           ),
+        for (final kind in NodeLocUserFollowKind.values)
+          if ((kind == NodeLocUserFollowKind.followers
+                  ? profile.followerCount
+                  : profile.followingCount)
+              case final int count)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                kind == NodeLocUserFollowKind.followers
+                    ? l10n.userProfile_followers
+                    : l10n.userProfile_following,
+              ),
+              trailing: Text('$count'),
+              onTap: widget.compact ? null : () => _selectFollows(kind),
+            ),
         if (!widget.compact && profile.ownedNodes.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(l10n.user_nodeLocOwnedNodes, style: theme.textTheme.titleMedium),

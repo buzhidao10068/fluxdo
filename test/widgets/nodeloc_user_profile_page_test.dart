@@ -10,6 +10,8 @@ import 'package:fluxdo/pages/nodeloc_topic_detail_page.dart';
 import 'package:fluxdo/pages/nodeloc_user_profile_page.dart';
 import 'package:fluxdo/providers/theme_provider.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_api_transport.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
+import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
 import 'package:fluxdo/widgets/nodeloc/nodeloc_user_title.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,6 +68,114 @@ Future<void> _open(WidgetTester tester, Widget home) async {
 }
 
 void main() {
+  testWidgets('粉丝与关注入口按需加载，列表用户可进入资料', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json(_profile(user: {'follower_count': 1, 'following_count': 0})),
+        _json({
+          'users': [
+            {'username': 'fan', 'since': '2026-12-14T09:01:50.975537+08:00'},
+          ],
+        }),
+        _json(_profile(user: {'username': 'fan'})),
+        _json({'users': []}),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    expect(adapter.requests, hasLength(1));
+    await tester.tap(find.text('粉丝'));
+    await tester.pumpAndSettle();
+    expect(find.text('fan'), findsOneWidget);
+    expect(adapter.requests.last.uri.path, '/api/v1/users/reader/followers');
+    await tester.tap(find.text('fan'));
+    await tester.pumpAndSettle();
+    expect(find.text('@fan'), findsOneWidget);
+    Navigator.of(tester.element(find.text('@fan'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('关注').last);
+    await tester.pumpAndSettle();
+    final l10n = tester.element(find.byType(NodeLocUserProfilePage)).l10n;
+    expect(find.text(l10n.common_noContent), findsOneWidget);
+    expect(adapter.requests.last.uri.path, '/api/v1/users/reader/following');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('粉丝列表访问被拒绝时显示权限错误，可刷新重试', (tester) async {
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json(_profile(user: {'follower_count': 1})),
+        _json({
+          'error': {'code': 'forbidden', 'message': '拒绝访问'},
+        }, status: 403),
+        _json({'users': []}),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+    await tester.tap(find.text('粉丝'));
+    await tester.pumpAndSettle();
+    final l10n = tester.element(find.byType(NodeLocUserProfilePage)).l10n;
+    expect(find.text(l10n.network_forbidden), findsOneWidget);
+    expect(find.text(l10n.common_noContent), findsNothing);
+    await tester.tap(find.text(l10n.common_retry));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.network_forbidden), findsNothing);
+    expect(find.text(l10n.common_noContent), findsOneWidget);
+  });
+
+  testWidgets('已登录他人资料关注并回读，匿名和本人隐藏操作', (tester) async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 1, bearerToken: 'fixture-token');
+    addTearDown(session.dispose);
+    final adapter = _Adapter()
+      ..responses.addAll([
+        _json(
+          _profile(user: {'viewer_following': false, 'viewer_blocked': true}),
+        ),
+        ResponseBody.fromString('', 204),
+        _json(
+          _profile(user: {'viewer_following': true, 'viewer_blocked': true}),
+        ),
+        _json(_profile(user: {'viewer_following': true})),
+        _json(_profile(user: {'viewer_following': true})),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: (language) => NodeLocApiTransport(
+          acceptLanguage: language,
+          session: session,
+          adapter: adapter,
+        ),
+      ),
+    );
+    final follow = find.byKey(const ValueKey('nodeloc-user-follow'));
+    expect(follow, findsOneWidget);
+    await tester.tap(follow);
+    await tester.pumpAndSettle();
+    expect(find.text('已关注'), findsOneWidget);
+    expect(adapter.requests.map((r) => r.method), ['GET', 'PUT', 'GET']);
+    session.setAnonymous();
+    await tester.pumpAndSettle();
+    expect(follow, findsNothing);
+    session.setAccount(userId: 7, bearerToken: 'own-token');
+    await tester.pumpAndSettle();
+    expect(follow, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('记录栏目按需请求并保留缓存，评论使用主题和楼层导航', (tester) async {
     final adapter = _Adapter()
       ..responses.addAll([

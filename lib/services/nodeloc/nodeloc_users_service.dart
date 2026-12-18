@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../models/nodeloc_user_profile.dart';
+import '../../models/nodeloc_user_follows.dart';
 import '../../models/nodeloc_user_records.dart';
 import 'nodeloc_api_transport.dart';
 import 'nodeloc_session.dart';
@@ -10,6 +11,47 @@ final class NodeLocUsersService {
 
   final NodeLocApiTransport _transport;
   NodeLocSession? get session => _transport.session;
+
+  Future<void> setFollowing(
+    String username,
+    bool following, {
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (username.trim().isEmpty) {
+      throw ArgumentError.value(username, 'username');
+    }
+    if (scope.userId == null) throw StateError('关注操作需要登录');
+    await _transport.requestJson(
+      following ? 'PUT' : 'DELETE',
+      'users/${Uri.encodeComponent(username)}/follow',
+      scope: scope,
+      cancelToken: cancelToken,
+      expectedStatus: 204,
+    );
+  }
+
+  Future<NodeLocUserFollowsPage> follows(
+    String username,
+    NodeLocUserFollowKind kind, {
+    String? before,
+    int limit = 20,
+    NodeLocSessionScope? scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (username.trim().isEmpty) {
+      throw ArgumentError.value(username, 'username');
+    }
+    if (limit <= 0) throw ArgumentError.value(limit, 'limit');
+    final response = await _transport.requestJson(
+      'GET',
+      'users/${Uri.encodeComponent(username)}/${kind.name}',
+      queryParameters: {'before': ?before, 'limit': limit},
+      scope: scope,
+      cancelToken: cancelToken,
+    );
+    return NodeLocUserFollowsPage.fromJson(response);
+  }
 
   Future<NodeLocUserRecordsPage> records(
     String username,
