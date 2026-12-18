@@ -1,4 +1,7 @@
 {
+  "nodeLoc_postDeletedByAuthor": "這則回覆已被作者刪除",
+  "nodeLoc_postDeletedByModerator": "這則回覆已被版主刪除",
+  "nodeLoc_deletedPostOriginal": "查看原內容（僅版主和作者可見）",
   "nodeLoc_postManagement": "原文與修訂",
   "nodeLoc_managementFailed": "未能完成內容管理操作",
   "nodeLoc_managementUnconfirmed": "寫入結果尚未確認，請重新整理核對後再試",
@@ -12,6 +15,7 @@
   "nodeLoc_revisionBefore": "修改前",
   "nodeLoc_revisionAfter": "修改後",
   "nodeLoc_restoreRevisionConfirm": "確定將帖文還原至第 {number} 個修訂？",
+  "nodeLoc_restoreDeletedPostConfirm": "確定還原這則已刪除的回覆？",
   "topicDetail_autoCloseNotice": "此話題將在 {duration}後自動關閉。",
   "topicDetail_autoOpenNotice": "此話題將在 {duration}後自動開啟。",
   "topicDetail_autoDeleteNotice": "此話題將在 {duration}後自動刪除。",

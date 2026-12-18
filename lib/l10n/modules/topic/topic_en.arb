@@ -1,4 +1,7 @@
 {
+  "nodeLoc_postDeletedByAuthor": "This reply was deleted by its author",
+  "nodeLoc_postDeletedByModerator": "This reply was deleted by a moderator",
+  "nodeLoc_deletedPostOriginal": "View original content (author and moderators only)",
   "nodeLoc_postManagement": "Source and revisions",
   "nodeLoc_managementFailed": "Could not complete the post action",
   "nodeLoc_managementUnconfirmed": "The write result is unconfirmed. Refresh to check before trying again.",
@@ -12,6 +15,7 @@
   "nodeLoc_revisionBefore": "Before",
   "nodeLoc_revisionAfter": "After",
   "nodeLoc_restoreRevisionConfirm": "Restore the post to revision #{number}?",
+  "nodeLoc_restoreDeletedPostConfirm": "Restore this deleted reply?",
   "topicDetail_autoCloseNotice": "This topic will automatically close in {duration}.",
   "topicDetail_autoOpenNotice": "This topic will automatically open in {duration}.",
   "topicDetail_autoDeleteNotice": "This topic will automatically be deleted in {duration}.",

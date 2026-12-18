@@ -178,6 +178,7 @@ class _NodeLocTopicDetailPageState extends State<NodeLocTopicDetailPage> {
       InteractionPageRoute(
         builder: (_) => NodeLocPostManagementPage(
           post: post,
+          canModerate: controller.detail?.permissions.canModerate ?? false,
           transport: transport,
           trackWrite: controller.trackManagementWrite,
           onRejected: (error) => controller.handleActionRejection(
@@ -821,7 +822,42 @@ class _TopicDetailContentState extends State<_TopicDetailContent>
                             ],
                           ),
                         ),
-                      if (blockedContentFolded)
+                      if (post.deleted) ...[
+                        Text(switch (post.deletedBy) {
+                          'author' => context.l10n.nodeLoc_postDeletedByAuthor,
+                          'moderator' =>
+                            context.l10n.nodeLoc_postDeletedByModerator,
+                          _ => context.l10n.common_deleted,
+                        }),
+                        if (post.deletedBy == 'author' &&
+                            controller.signedIn &&
+                            (controller.isOwnPost(post) ||
+                                detail.permissions.canModerate) &&
+                            post.html.isNotEmpty &&
+                            !blockedContentFolded)
+                          ExpansionTile(
+                            title: Text(
+                              context.l10n.nodeLoc_deletedPostOriginal,
+                            ),
+                            children: [
+                              // 删除态仅展示接口返回的原文，不创建投票等互动。
+                              NodeLocPostContent(
+                                html: post.html,
+                                images: widget.images,
+                                videos: widget.videos,
+                                site: widget.site,
+                              ),
+                            ],
+                          ),
+                        if ((post.deletedBy == 'author' &&
+                                controller.isOwnPost(post)) ||
+                            (post.deletedBy == 'moderator' &&
+                                detail.permissions.canModerate))
+                          TextButton(
+                            onPressed: () => widget.onManage(post),
+                            child: Text(context.l10n.common_restore),
+                          ),
+                      ] else if (blockedContentFolded)
                         TextButton(
                           onPressed: () => setState(() {
                             _expandedBlockedPosts.add(post.id);

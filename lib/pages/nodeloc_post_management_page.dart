@@ -18,12 +18,14 @@ class NodeLocPostManagementPage extends StatefulWidget {
   const NodeLocPostManagementPage({
     super.key,
     required this.post,
+    required this.canModerate,
     required this.transport,
     required this.onRejected,
     required this.trackWrite,
   });
 
   final NodeLocTopicPost post;
+  final bool canModerate;
   final NodeLocApiTransport transport;
   final Future<void> Function(NodeLocApiException error) onRejected;
   final void Function(Future<void> write) trackWrite;
@@ -54,6 +56,14 @@ class _NodeLocPostManagementPageState extends State<NodeLocPostManagementPage> {
       !_invalidSession &&
       (widget.transport.session?.isCurrent(_scope!) ?? true);
   bool get _signedIn => _current && _scope?.userId != null;
+  bool get _canRestoreDeletedPost =>
+      _signedIn &&
+      widget.post.deleted &&
+      switch (widget.post.deletedBy) {
+        'author' => widget.post.authorId == _scope?.userId,
+        'moderator' => widget.canModerate,
+        _ => false,
+      };
   bool get _canWrite =>
       _signedIn &&
       !_loading &&
@@ -110,7 +120,14 @@ class _NodeLocPostManagementPageState extends State<NodeLocPostManagementPage> {
         _unconfirmed = false;
       });
     } on Exception catch (error) {
-      await _handleError(error, writing: false);
+      await _handleError(
+        error,
+        writing: false,
+        affectsWritePermission:
+            !(widget.post.deleted &&
+                error is NodeLocApiException &&
+                error.statusCode == 403),
+      );
     }
   }
 
@@ -241,6 +258,21 @@ class _NodeLocPostManagementPageState extends State<NodeLocPostManagementPage> {
     });
   }
 
+  Future<void> _restoreDeletedPost() async {
+    final scope = _scope;
+    final viewerId = scope?.userId;
+    if (!_canRestoreDeletedPost || scope == null || viewerId == null) return;
+    await _write(
+      () => _service.restorePost(
+        widget.post,
+        viewerId: viewerId,
+        scope: scope,
+        canModerate: widget.canModerate,
+      ),
+      confirmation: context.l10n.nodeLoc_restoreDeletedPostConfirm,
+    );
+  }
+
   @override
   void dispose() {
     widget.transport.session?.removeListener(_sessionChanged);
@@ -320,6 +352,7 @@ class _NodeLocPostManagementPageState extends State<NodeLocPostManagementPage> {
               ] else if (!_signedIn && !_invalidSession)
                 Text(context.l10n.nodeLoc_createTopicLoginRequired),
               if (_signedIn &&
+                  !widget.post.deleted &&
                   widget.post.canDelete &&
                   widget.post.postNumber != 1 &&
                   !_denied)
@@ -333,6 +366,11 @@ class _NodeLocPostManagementPageState extends State<NodeLocPostManagementPage> {
                         )
                       : null,
                   child: Text(context.l10n.common_delete),
+                ),
+              if (_canRestoreDeletedPost && !_denied)
+                TextButton(
+                  onPressed: _canWrite ? _restoreDeletedPost : null,
+                  child: Text(context.l10n.common_restore),
                 ),
               const SizedBox(height: 24),
               Text(

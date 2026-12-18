@@ -1,4 +1,7 @@
 {
+  "nodeLoc_postDeletedByAuthor": "这条回复已被作者删除",
+  "nodeLoc_postDeletedByModerator": "这条回复已被版主删除",
+  "nodeLoc_deletedPostOriginal": "查看原内容（仅版主和作者可见）",
   "nodeLoc_postManagement": "原文与修订",
   "nodeLoc_managementFailed": "未能完成内容管理操作",
   "nodeLoc_managementUnconfirmed": "写入结果尚未确认，请刷新核对后再试",
@@ -14,6 +17,7 @@
   "nodeLoc_revisionAfter": "修改后",
   "nodeLoc_restoreRevisionConfirm": "确定将帖子恢复到第 {number} 个修订？",
   "@nodeLoc_restoreRevisionConfirm": {"placeholders": {"number": {"type": "int"}}},
+  "nodeLoc_restoreDeletedPostConfirm": "确定恢复这条已删除的回复？",
   "topicDetail_autoCloseNotice": "此话题将在 {duration}后自动关闭。",
   "@topicDetail_autoCloseNotice": {"placeholders": {"duration": {"type": "String"}}},
   "topicDetail_autoOpenNotice": "此话题将在 {duration}后自动开启。",

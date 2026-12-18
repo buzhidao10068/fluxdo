@@ -39,6 +39,19 @@ NodeLocTopicPost _post({int number = 2, bool allowed = true}) =>
       'can_delete': allowed,
     });
 
+NodeLocTopicPost _deletedPost({
+  int authorId = 58513,
+  String? deletedBy = 'author',
+  bool deleted = true,
+}) => NodeLocTopicPost.fromJson({
+  'id': 1108605,
+  'post_number': 2,
+  'html': '',
+  'author_id': authorId,
+  'deleted': deleted,
+  'deleted_by': deletedBy,
+});
+
 ResponseBody _json(Object json, [int status = 200]) =>
     ResponseBody.fromString(jsonEncode(json), status);
 
@@ -255,6 +268,163 @@ void main() {
       '/api/v1/posts/1080310',
       '/api/v1/posts/1080310/revisions/2/restore',
     ]);
+  });
+
+  test('恢复已删除帖子使用独立路由、空请求体和 204 响应', () async {
+    connect((_) async => ResponseBody.fromString('', 204));
+    await service.restorePost(
+      _deletedPost(),
+      viewerId: 58513,
+      scope: session.scope,
+    );
+    final request = adapter.requests.single;
+    expect(request.method, 'POST');
+    expect(request.uri.path, '/api/v1/posts/1108605/restore');
+    expect(request.data, isNull);
+    expect(request.queryParameters, isEmpty);
+    expect(_deletedPost().deleted, isTrue);
+    expect(_deletedPost().deletedBy, 'author');
+    final copied = _deletedPost().withViewerState(bookmarked: true);
+    expect(copied.deleted, isTrue);
+    expect(copied.deletedBy, 'author');
+  });
+
+  test('恢复帖子按删除者和明确角色权限校验，其他情况不发请求', () async {
+    connect((_) async => ResponseBody.fromString('', 204));
+    await expectLater(
+      service.restorePost(_deletedPost(), viewerId: 10, scope: session.scope),
+      throwsStateError,
+    );
+    await expectLater(
+      service.restorePost(
+        _deletedPost(authorId: 10),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      service.restorePost(
+        _deletedPost(deletedBy: 'moderator'),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsStateError,
+    );
+    await service.restorePost(
+      _deletedPost(deletedBy: 'moderator', authorId: 10),
+      viewerId: 58513,
+      scope: session.scope,
+      canModerate: true,
+    );
+    expect(adapter.requests.single.uri.path, '/api/v1/posts/1108605/restore');
+    adapter.requests.clear();
+    await expectLater(
+      service.restorePost(
+        _deletedPost(deletedBy: null),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      service.restorePost(
+        const NodeLocTopicPost(
+          id: 0,
+          postNumber: 2,
+          html: '',
+          authorId: 58513,
+          deleted: true,
+          deletedBy: 'author',
+        ),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      service.restorePost(
+        _deletedPost(deleted: false),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsStateError,
+    );
+    session.setAnonymous();
+    await expectLater(
+      service.restorePost(
+        _deletedPost(),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsStateError,
+    );
+    expect(adapter.requests, isEmpty);
+  });
+
+  test('恢复帖子保留服务端拒绝及限流，不接受 200 或自动重试', () async {
+    var status = 403;
+    connect((_) async => _json({'error': 'restore_rejected'}, status));
+    for (final code in [401, 403, 404, 409, 429, 500, 200]) {
+      status = code;
+      await expectLater(
+        service.restorePost(
+          _deletedPost(),
+          viewerId: 58513,
+          scope: session.scope,
+        ),
+        throwsA(
+          code == 200
+              ? isA<NodeLocProtocolException>()
+              : isA<NodeLocApiException>().having(
+                  (e) => e.statusCode,
+                  'statusCode',
+                  code,
+                ),
+        ),
+      );
+    }
+    expect(adapter.requests, hasLength(7));
+  });
+
+  test('恢复帖子超时不重试，换号拒收迟到结果及旧会话请求', () async {
+    connect((options) async {
+      throw DioException(
+        requestOptions: options,
+        type: DioExceptionType.receiveTimeout,
+      );
+    });
+    await expectLater(
+      service.restorePost(
+        _deletedPost(),
+        viewerId: 58513,
+        scope: session.scope,
+      ),
+      throwsA(isA<NodeLocTransportException>()),
+    );
+    expect(adapter.requests, hasLength(1));
+    transport.close(force: true);
+
+    final pending = Completer<ResponseBody>();
+    final started = Completer<void>();
+    connect((_) {
+      started.complete();
+      return pending.future;
+    });
+    final scope = session.scope;
+    final assertion = expectLater(
+      service.restorePost(_deletedPost(), viewerId: 58513, scope: scope),
+      throwsA(isA<NodeLocStaleSessionException>()),
+    );
+    await started.future;
+    session.setAccount(userId: 2, bearerToken: 'other');
+    pending.complete(ResponseBody.fromString('', 204));
+    await assertion;
+    await expectLater(
+      service.restorePost(_deletedPost(), viewerId: 58513, scope: scope),
+      throwsA(isA<NodeLocStaleSessionException>()),
+    );
+    expect(adapter.requests, hasLength(1));
   });
 
   test('写入超时、拒绝及成功载荷异常均不自动重试', () async {

@@ -85,6 +85,10 @@ void main() {
     WidgetTester tester,
     Future<ResponseBody> Function(RequestOptions) respond, {
     int number = 2,
+    bool deleted = false,
+    String? deletedBy,
+    int? authorId,
+    bool canModerate = false,
     Future<void> Function(NodeLocApiException)? onRejected,
     bool settle = true,
   }) async {
@@ -118,7 +122,11 @@ void main() {
                             html: '<p>正文</p>',
                             canEdit: true,
                             canDelete: true,
+                            deleted: deleted,
+                            deletedBy: deletedBy,
+                            authorId: authorId,
                           ),
+                          canModerate: canModerate,
                           transport: transport,
                           onRejected: onRejected ?? (_) async {},
                           trackWrite: (_) => trackedWrites++,
@@ -299,4 +307,103 @@ void main() {
     );
     expect(result, isTrue);
   });
+
+  testWidgets('作者删除的回复仅本人可见恢复入口，确认后 POST 并返回刷新标记', (tester) async {
+    await open(
+      tester,
+      (options) async {
+        if (options.method == 'POST' && options.uri.path.endsWith('/restore')) {
+          return ResponseBody.fromString('', 204);
+        }
+        return options.uri.path.endsWith('/raw') ? _raw() : _history();
+      },
+      deleted: true,
+      deletedBy: 'author',
+      authorId: 9,
+    );
+    expect(find.text('删除'), findsNothing);
+    expect(find.text('恢复'), findsOneWidget);
+    await tester.tap(find.text('恢复'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests, hasLength(2));
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.method, 'POST');
+    expect(adapter.requests.last.uri.path, '/api/v1/posts/12/restore');
+    expect(result, isTrue);
+  });
+
+  testWidgets('作者删除的回复不会向其他账号显示恢复入口', (tester) async {
+    await open(
+      tester,
+      (options) async =>
+          options.uri.path.endsWith('/raw') ? _raw() : _history(),
+      deleted: true,
+      deletedBy: 'author',
+      authorId: 10,
+    );
+    expect(find.text('恢复'), findsNothing);
+    expect(adapter.requests, hasLength(2));
+  });
+
+  testWidgets('作者恢复本人回复不依赖原文读取权限', (tester) async {
+    await open(
+      tester,
+      (options) async {
+        if (options.method == 'POST') {
+          return ResponseBody.fromString('', 204);
+        }
+        return options.uri.path.endsWith('/raw')
+            ? _json({'error': 'forbidden'}, 403)
+            : _history();
+      },
+      deleted: true,
+      deletedBy: 'author',
+      authorId: 9,
+    );
+    await tester.tap(find.text('恢复'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.uri.path, '/api/v1/posts/12/restore');
+    expect(result, isTrue);
+  });
+
+  testWidgets('版主删除的回复仅明确有管理权限的账号可见恢复入口', (tester) async {
+    await open(
+      tester,
+      (options) async {
+        if (options.method == 'POST') {
+          return ResponseBody.fromString('', 204);
+        }
+        return options.uri.path.endsWith('/raw') ? _raw() : _history();
+      },
+      deleted: true,
+      deletedBy: 'moderator',
+      authorId: 10,
+      canModerate: true,
+    );
+    expect(find.text('恢复'), findsOneWidget);
+    await tester.tap(find.text('恢复'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.last.method, 'POST');
+    expect(adapter.requests.last.uri.path, '/api/v1/posts/12/restore');
+    expect(result, isTrue);
+  });
+
+  for (final deletedBy in [null, 'moderator']) {
+    testWidgets('无管理权限时删除类型 $deletedBy 不显示恢复入口', (tester) async {
+      await open(
+        tester,
+        (options) async =>
+            options.uri.path.endsWith('/raw') ? _raw() : _history(),
+        deleted: true,
+        deletedBy: deletedBy,
+        authorId: 9,
+      );
+      expect(find.text('恢复'), findsNothing);
+    });
+  }
 }

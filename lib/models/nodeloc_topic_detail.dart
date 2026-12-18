@@ -174,6 +174,8 @@ final class NodeLocTopicPost {
     this.canEdit = false,
     this.canDelete = false,
     this.canReport = false,
+    this.deleted = false,
+    this.deletedBy,
   });
 
   final int id;
@@ -193,6 +195,8 @@ final class NodeLocTopicPost {
   final bool canEdit;
   final bool canDelete;
   final bool canReport;
+  final bool deleted;
+  final String? deletedBy;
 
   NodeLocTopicPost withViewerState({bool? bookmarked, NodeLocPostVote? vote}) =>
       NodeLocTopicPost(
@@ -213,6 +217,8 @@ final class NodeLocTopicPost {
         canEdit: canEdit,
         canDelete: canDelete,
         canReport: canReport,
+        deleted: deleted,
+        deletedBy: deletedBy,
       );
 
   NodeLocDisplayTitle get displayTitle => NodeLocDisplayTitle(
@@ -247,6 +253,10 @@ final class NodeLocTopicPost {
       canEdit: json['can_edit'] == true,
       canDelete: json['can_delete'] == true,
       canReport: json['can_report'] == true,
+      deleted: json['deleted'] == true,
+      deletedBy: json['deleted_by'] is String
+          ? json['deleted_by'] as String
+          : null,
       pollActionable: actionable,
       answerCandidate:
           actionable &&

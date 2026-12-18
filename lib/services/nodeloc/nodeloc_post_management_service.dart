@@ -88,6 +88,35 @@ final class NodeLocPostManagementService {
     );
   }
 
+  /// 恢复软删除帖子，与恢复历史修订独立。
+  /// 作者可恢复本人删除的帖子；版主仅可恢复版主删除的帖子。
+  Future<void> restorePost(
+    NodeLocTopicPost post, {
+    required int viewerId,
+    required NodeLocSessionScope scope,
+    bool canModerate = false,
+  }) async {
+    _signedIn(scope);
+    if (post.id <= 0) throw ArgumentError.value(post.id, 'post.id');
+    if (viewerId <= 0 || scope.userId != viewerId) {
+      throw StateError('恢复帖子账号与会话不匹配');
+    }
+    final canRestore = switch (post.deletedBy) {
+      'author' => post.authorId == viewerId,
+      'moderator' => canModerate,
+      _ => false,
+    };
+    if (!post.deleted || !canRestore) {
+      throw StateError('无权恢复此帖');
+    }
+    await transport.requestJson(
+      'POST',
+      'posts/${post.id}/restore',
+      scope: scope,
+      expectedStatus: 204,
+    );
+  }
+
   Future<NodeLocTopicPost> restore(
     NodeLocPostRevisions history,
     int number,
