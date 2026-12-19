@@ -7,6 +7,7 @@ import '../l10n/s.dart';
 import '../models/nodeloc_user_profile.dart';
 import '../models/nodeloc_user_follows.dart';
 import '../models/nodeloc_user_records.dart';
+import '../models/nodeloc_achievement.dart';
 import '../services/nodeloc/nodeloc_api_exception.dart';
 import '../services/nodeloc/nodeloc_api_transport.dart';
 import '../services/nodeloc/nodeloc_images.dart';
@@ -15,6 +16,7 @@ import '../services/nodeloc/nodeloc_site_config.dart';
 import '../services/nodeloc/nodeloc_user_profile_controller.dart';
 import '../services/nodeloc/nodeloc_user_follows_controller.dart';
 import '../services/nodeloc/nodeloc_user_records_controller.dart';
+import '../services/nodeloc/nodeloc_achievements_controller.dart';
 import '../services/nodeloc/nodeloc_users_service.dart';
 import '../utils/time_utils.dart';
 import '../widgets/common/app_bottom_sheet.dart';
@@ -93,6 +95,8 @@ class _UserViewState extends State<_UserView> {
   NodeLocApiTransport? _transport;
   NodeLocImages? _images;
   NodeLocUserProfileController? _controller;
+  NodeLocAchievementsController? _achievementsController;
+  int? _achievementsProfileId;
   String? _language;
   NodeLocUserRecordKind? _selectedRecords;
   NodeLocUserFollowKind? _selectedFollows;
@@ -147,6 +151,9 @@ class _UserViewState extends State<_UserView> {
     _selectedRecords = null;
     _controller?.dispose();
     _controller = null;
+    _achievementsController?.dispose();
+    _achievementsController = null;
+    _achievementsProfileId = null;
     _images?.close(force: true);
     _images = null;
     _ownedMediaSession?.dispose();
@@ -226,6 +233,7 @@ class _UserViewState extends State<_UserView> {
                             follows.refresh();
                           } else if (records == null) {
                             controller.refresh();
+                            _achievementsController?.refresh();
                           } else {
                             records.refresh();
                           }
@@ -348,6 +356,7 @@ class _UserViewState extends State<_UserView> {
   }
 
   Widget _content(BuildContext context, NodeLocUserProfile profile) {
+    _ensureAchievements(profile);
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final stats = profile.stats;
@@ -495,6 +504,7 @@ class _UserViewState extends State<_UserView> {
             title: Text(label),
             trailing: Text('$value'),
           ),
+        _achievementsSection(_achievementsController!),
         for (final kind in NodeLocUserFollowKind.values)
           if ((kind == NodeLocUserFollowKind.followers
                   ? profile.followerCount
@@ -530,6 +540,114 @@ class _UserViewState extends State<_UserView> {
         ],
       ],
     );
+  }
+
+  void _ensureAchievements(NodeLocUserProfile profile) {
+    if (_achievementsController != null &&
+        _achievementsProfileId == profile.id) {
+      return;
+    }
+    _achievementsController?.dispose();
+    _achievementsProfileId = profile.id;
+    final service = NodeLocUsersService(_transport!);
+    _achievementsController = NodeLocAchievementsController(
+      service,
+      widget.username,
+      () => _transport?.session?.scope.userId == profile.id,
+    )..refresh();
+  }
+
+  Widget _achievementsSection(NodeLocAchievementsController controller) =>
+      ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final l10n = context.l10n;
+          final error = controller.error;
+          final errorText = switch (error) {
+            NodeLocApiException(statusCode: 401) => l10n.network_unauthorized,
+            NodeLocApiException(statusCode: 403) => l10n.network_forbidden,
+            NodeLocApiException(statusCode: 404) => l10n.user_nodeLocNotFound,
+            _ when error != null => l10n.user_nodeLocLoadFailed,
+            _ => null,
+          };
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 16),
+              Text(
+                l10n.user_nodeLocAchievements,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (controller.isLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: LoadingSpinner.standard(),
+                )
+              else if (errorText != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(errorText),
+                  trailing: IconButton(
+                    onPressed: controller.refresh,
+                    tooltip: l10n.common_retry,
+                    icon: const Icon(Symbols.refresh_rounded),
+                  ),
+                )
+              else if (controller.items.isEmpty)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.user_nodeLocAchievementsEmpty),
+                )
+              else
+                for (final achievement in controller.items)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(achievement.name),
+                    subtitle: _achievementSubtitle(achievement),
+                    trailing:
+                        controller.canPin &&
+                            achievement.unlocked == true &&
+                            achievement.key != null
+                        ? IconButton(
+                            onPressed:
+                                controller.busyKey == null &&
+                                    controller.canPinAchievement(achievement)
+                                ? () => controller.setPinned(
+                                    achievement,
+                                    achievement.pinned != true,
+                                  )
+                                : null,
+                            tooltip: achievement.pinned == true
+                                ? l10n.user_nodeLocAchievementUnpin
+                                : l10n.user_nodeLocAchievementPin,
+                            icon: Icon(
+                              Symbols.push_pin_rounded,
+                              fill: achievement.pinned == true ? 1 : 0,
+                            ),
+                          )
+                        : null,
+                  ),
+            ],
+          );
+        },
+      );
+
+  Widget? _achievementSubtitle(NodeLocAchievement achievement) {
+    final parts = <String>[
+      if (achievement.level != null)
+        context.l10n.user_nodeLocAchievementLevel(achievement.level!),
+      if (achievement.description != null) achievement.description!,
+      if (achievement.unlocked != null)
+        achievement.unlocked!
+            ? context.l10n.user_nodeLocAchievementUnlocked
+            : context.l10n.user_nodeLocAchievementLocked,
+      if (achievement.current != null && achievement.target != null)
+        context.l10n.user_nodeLocAchievementProgress(
+          achievement.current.toString(),
+          achievement.target.toString(),
+        ),
+    ];
+    return parts.isEmpty ? null : Text(parts.join(' · '));
   }
 
   Widget _avatarFallback() => SizedBox(

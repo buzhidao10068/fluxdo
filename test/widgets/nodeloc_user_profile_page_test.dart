@@ -17,8 +17,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 final class _Adapter implements HttpClientAdapter {
+  _Adapter({this.includeAchievements = false});
+
+  final bool includeAchievements;
   final requests = <RequestOptions>[];
   final responses = <ResponseBody>[];
+  final achievementResponses = <ResponseBody>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -26,6 +30,11 @@ final class _Adapter implements HttpClientAdapter {
     Stream<Uint8List>? body, [
     Future<void>? cancelFuture,
   ]) async {
+    if (options.uri.pathSegments.contains('achievements')) {
+      if (!includeAchievements) return _json({'showcase': []});
+      requests.add(options);
+      return achievementResponses.removeAt(0);
+    }
     requests.add(options);
     return responses.removeAt(0);
   }
@@ -507,6 +516,140 @@ void main() {
       expect(find.text('钻石'), findsNWidgets(expected));
     });
   }
+
+  testWidgets('本人可固定已解锁成就，展示状态以 showcase key 为准', (tester) async {
+    final session = NodeLocSession(NodeLocSiteConfig.production)
+      ..setAccount(userId: 7, bearerToken: 'account-a');
+    addTearDown(session.dispose);
+    final adapter = _Adapter(includeAchievements: true)
+      ..responses.add(_json(_profile()))
+      ..achievementResponses.addAll([
+        _json({
+          'max_showcase': 3,
+          'showcase': ['early'],
+          'achievements': [
+            {
+              'key': 'early',
+              'name': '最初的结',
+              'tier_name': '稀有级',
+              'unlocked': true,
+              // 本人接口中 pinned 与 showcase 偶尔不一致，以 showcase 为准。
+              'pinned': false,
+            },
+            {
+              'key': 'weekly-helper',
+              'name': '雪中送炭',
+              'tier_name': '银级',
+              'unlocked': true,
+              'pinned': false,
+            },
+            {
+              'key': 'votes_10k',
+              'name': '万人赞同',
+              'tier_name': '金级',
+              'unlocked': false,
+              'pinned': false,
+            },
+          ],
+        }),
+        ResponseBody.fromString('', 204),
+        _json({
+          'max_showcase': 3,
+          'showcase': ['early', 'weekly-helper'],
+          'achievements': [
+            {'key': 'early', 'name': '最初的结', 'unlocked': true, 'pinned': false},
+            {
+              'key': 'weekly-helper',
+              'name': '雪中送炭',
+              'unlocked': true,
+              'pinned': false,
+            },
+          ],
+        }),
+        ResponseBody.fromString('', 204),
+        _json({
+          'max_showcase': 3,
+          'showcase': [],
+          'achievements': [
+            {'key': 'early', 'name': '最初的结', 'unlocked': true, 'pinned': true},
+            {
+              'key': 'weekly-helper',
+              'name': '雪中送炭',
+              'unlocked': true,
+              'pinned': true,
+            },
+          ],
+        }),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: (language) => NodeLocApiTransport(
+          acceptLanguage: language,
+          session: session,
+          adapter: adapter,
+        ),
+      ),
+    );
+
+    expect(find.text('最初的结'), findsOneWidget);
+    expect(find.text('雪中送炭'), findsOneWidget);
+    expect(find.text('万人赞同'), findsOneWidget);
+    final l10n = tester.element(find.byType(NodeLocUserProfilePage)).l10n;
+    await tester.tap(find.byTooltip(l10n.user_nodeLocAchievementPin));
+    await tester.pumpAndSettle();
+    expect(adapter.requests.map((request) => request.method), [
+      'GET',
+      'GET',
+      'PUT',
+      'GET',
+    ]);
+    expect(
+      adapter.requests[2].uri.path,
+      '/api/v1/achievements/weekly-helper/pin',
+    );
+
+    await tester.tap(find.byTooltip(l10n.user_nodeLocAchievementUnpin).first);
+    await tester.pumpAndSettle();
+    expect(adapter.requests.map((request) => request.method), [
+      'GET',
+      'GET',
+      'PUT',
+      'GET',
+      'DELETE',
+      'GET',
+    ]);
+    expect(adapter.requests[4].uri.path, '/api/v1/achievements/early/pin');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('他人主页只展示 showcase 中固定的成就', (tester) async {
+    final adapter = _Adapter(includeAchievements: true)
+      ..responses.add(_json(_profile()))
+      ..achievementResponses.addAll([
+        _json({
+          'reputation': 18801,
+          'showcase': [
+            {'key': 'early', 'name': '最初的结', 'tier_name': '稀有级'},
+            {'key': 'votes_10k', 'name': '万人赞同', 'tier_name': '金级'},
+          ],
+        }),
+      ]);
+    await _open(
+      tester,
+      NodeLocUserProfilePage(
+        username: 'reader',
+        createTransport: adapter.transport,
+      ),
+    );
+
+    expect(find.text('最初的结'), findsOneWidget);
+    expect(find.text('万人赞同'), findsOneWidget);
+    expect(find.byTooltip('固定到个人展示'), findsNothing);
+    expect(find.text('暂无可展示的成就'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final brightness in Brightness.values) {
     testWidgets('头衔 $brightness 主题、放大字体和减少动效下静态可读', (tester) async {

@@ -401,7 +401,7 @@
   "user_nodeLocPosts": "帖子",
   "user_nodeLocVisitDays": "访问天数",
   "user_nodeLocVotes": "收到的赞成票",
-  "user_nodeLocAchievements": "已解锁成就",
+  "user_nodeLocAchievements": "成就",
   "user_nodeLocOwnedNodes": "管理的节点",
   "user_nodeLocRole": "角色",
   "userProfile_overview": "概览",
@@ -698,6 +698,24 @@
       "level": {
         "type": "int"
       }
+    }
+  },
+  "user_nodeLocAchievementLevel": "级别：{level}",
+  "@user_nodeLocAchievementLevel": {
+    "placeholders": {
+      "level": {"type": "String"}
+    }
+  },
+  "user_nodeLocAchievementsEmpty": "暂无可展示的成就",
+  "user_nodeLocAchievementPin": "固定到个人展示",
+  "user_nodeLocAchievementUnpin": "取消固定个人展示",
+  "user_nodeLocAchievementUnlocked": "已解锁",
+  "user_nodeLocAchievementLocked": "未解锁",
+  "user_nodeLocAchievementProgress": "进度：{current}/{target}",
+  "@user_nodeLocAchievementProgress": {
+    "placeholders": {
+      "current": {"type": "String"},
+      "target": {"type": "String"}
     }
   }
 }

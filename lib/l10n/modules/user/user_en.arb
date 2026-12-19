@@ -394,7 +394,7 @@
   "user_nodeLocPosts": "Posts",
   "user_nodeLocVisitDays": "Days visited",
   "user_nodeLocVotes": "Upvotes received",
-  "user_nodeLocAchievements": "Achievements unlocked",
+  "user_nodeLocAchievements": "Achievements",
   "user_nodeLocOwnedNodes": "Managed nodes",
   "user_nodeLocRole": "Role",
   "userProfile_overview": "Overview",
@@ -615,5 +615,13 @@
   "user_trustLevel2": "L2 Member",
   "user_trustLevel3": "L3 Regular",
   "user_trustLevel4": "L4 Leader",
-  "user_trustLevelUnknown": "Level {level}"
+  "user_trustLevelUnknown": "Level {level}",
+  "user_nodeLocAchievementLevel": "Level: {level}",
+  "@user_nodeLocAchievementLevel": {"placeholders": {"level": {"type": "String"}}},
+  "user_nodeLocAchievementsEmpty": "No achievements to show",
+  "user_nodeLocAchievementPin": "Pin to profile showcase",
+  "user_nodeLocAchievementUnpin": "Unpin from profile showcase",
+  "user_nodeLocAchievementUnlocked": "Unlocked",
+  "user_nodeLocAchievementLocked": "Locked",
+  "user_nodeLocAchievementProgress": "Progress: {current}/{target}"
 }
