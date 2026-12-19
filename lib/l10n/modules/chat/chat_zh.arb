@@ -1,4 +1,11 @@
 {
+  "chat_nodeLocDirects": "私信",
+  "chat_nodeLocUsername": "对方用户名",
+  "chat_nodeLocMore": "更多会话",
+  "chat_nodeLocSystemMessage": "系统消息",
+  "chat_nodeLocBlocked": "对方已屏蔽私信或限制了与你的私信",
+  "chat_nodeLocNotFound": "用户或会话不存在，或当前不可见",
+  "chat_nodeLocRequestFailed": "请求失败，未发送成功的正文会保留",
   "chat_title": "聊天",
   "chat_refresh": "刷新",
   "chat_newChat": "新会话",

@@ -28,6 +28,7 @@ import 'nodeloc_topic_detail_page.dart';
 import 'nodeloc_tags_page.dart';
 import 'nodeloc_search_page.dart';
 import 'nodeloc_notifications_page.dart';
+import 'nodeloc_messages_page.dart';
 import 'nodeloc_auth_page.dart';
 import 'nodeloc_create_topic_page.dart';
 import '../widgets/auth/nodeloc_auth_scope.dart';
@@ -313,6 +314,19 @@ class _NodeLocTopicsPageState extends ConsumerState<NodeLocTopicsPage> {
           ),
         ),
         actions: [
+          if (NodeLocAuthScope.maybeOf(context)?.session.scope.userId != null &&
+              widget.createTransport != null)
+            IconButton(
+              tooltip: context.l10n.chat_nodeLocDirects,
+              icon: const Icon(Symbols.mail_rounded),
+              onPressed: () => Navigator.of(context).push<void>(
+                InteractionPageRoute(
+                  builder: (_) => NodeLocMessagesPage(
+                    createTransport: widget.createTransport!,
+                  ),
+                ),
+              ),
+            ),
           if (_node != null &&
               NodeLocAuthScope.maybeOf(context)?.session.scope.userId != null)
             IconButton(

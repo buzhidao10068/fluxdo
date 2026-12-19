@@ -1,4 +1,11 @@
 {
+  "chat_nodeLocDirects": "私人訊息",
+  "chat_nodeLocUsername": "對方使用者名稱",
+  "chat_nodeLocMore": "更多對話",
+  "chat_nodeLocSystemMessage": "系統訊息",
+  "chat_nodeLocBlocked": "對方已封鎖私人訊息或限制與你的私人訊息",
+  "chat_nodeLocNotFound": "使用者或對話不存在，或目前無法查看",
+  "chat_nodeLocRequestFailed": "請求失敗，未成功傳送的內容會保留",
   "chat_title": "聊天",
   "chat_refresh": "重新整理",
   "chat_newChat": "新對話",

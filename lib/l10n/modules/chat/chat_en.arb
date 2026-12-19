@@ -1,4 +1,11 @@
 {
+  "chat_nodeLocDirects": "Direct messages",
+  "chat_nodeLocUsername": "Recipient username",
+  "chat_nodeLocMore": "More conversations",
+  "chat_nodeLocSystemMessage": "System message",
+  "chat_nodeLocBlocked": "Direct messages are blocked or restricted by the recipient",
+  "chat_nodeLocNotFound": "User or conversation not found or unavailable",
+  "chat_nodeLocRequestFailed": "Request failed. Unsent text is kept.",
   "chat_title": "Chat",
   "chat_refresh": "Refresh",
   "chat_newChat": "New chat",
