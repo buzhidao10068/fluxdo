@@ -711,6 +711,36 @@ NodeLoc 是应用固定的默认社区站点；不提供站点切换，也不保
 - **范围**：分开评估节点加入审批、节点版主、访问规则、模板、挂件、节点外部频道、节点推荐、广场、主题置顶/状态/转发/合并、主题翻译、live topics、个人 feed、onebox/link previews、点击记录及新手任务。不得把相近字段或同名功能当作旧插件兼容。
 - **验收**：每一项给出端点、权限、数据模型、与现有 UI 的契约差异和是否实施决定。翻译与 live topics 为增量/转换功能，不误当作通用实时消息或按 ID 批量取主题；未完成评估前入口隐藏。
 
+#### F54 能力与入口决策
+
+下表依据 [NodeLoc 节点路由](https://docs.nodeloc.com/api-reference/v1/routes/nodes)、[发布路由](https://docs.nodeloc.com/api-reference/v1/routes/publishing)、[发现路由](https://docs.nodeloc.com/api-reference/v1/routes/discovery) 及 [API 差异盘点](nodeloc-api-differences.md)。路由文档标记“登录”只证明需要登录，不代表普通登录用户拥有节点管理或主题审核权限；写操作仍由服务端角色与资源状态校验。当前没有对生产 API 做自动探测或写入。
+
+| 能力 | 端点与权限 | 数据模型与现有 UI 契约差异 | 决定 |
+| --- | --- | --- | --- |
+| 节点加入审批 | `GET /nodes/{slug}/join-requests`、`POST /nodes/{slug}/join-requests`、`POST /nodes/{slug}/join-requests/{id}`；登录，处理权限由节点角色及服务端校验决定。 | 列表是节点加入请求；提交使用 `reason`，处理使用 `approve`。这不是普通节点 membership 的加入/退出状态，也不等于旧站全局审核队列。 | 保持独立于常规节点加入入口；在取得不同状态和角色的真实响应前隐藏审批列表与处理动作。 |
+| 节点版主 | `GET /nodes/{slug}/manage`、`PUT/DELETE /nodes/{slug}/moderators/{user_id}`；登录，授予/撤销资格需节点管理权限。 | 管理响应有 `role`、`can_edit`、`moderators` 等；不能用 `permissions.moderate` 或普通登录状态推断可管理版主。既有节点详情的内容审核入口不是版主管理页面。 | 不接旧全站管理员或版主管理入口；若后续需要，另立节点管理任务并按角色字段及服务端拒绝结果验收。 |
+| 节点访问规则 | `GET/PUT /nodes/{slug}/access`；登录，写入权限由节点管理角色决定。 | 读取 `entries`、`groups`，写入 `entries`；这是节点访问规则配置，不是成员列表、群聊权限或客户端本地屏蔽名单。 | 暂不展示编辑入口；不得从当前用户 membership、聊天 `deny` 或旧分类权限构造访问规则。 |
+| 节点主题模板 | `GET /nodes/{slug}` 中的 `topic_template`；`PUT /nodes/{slug}/topic-template` 写入 `template`，需节点编辑权限。 | 模板作用于节点发帖内容，数据是模板文本；没有证明其兼容旧站插件的模板语法、确认/acknowledgment 行为或编辑器插入协议。 | 不复用旧插件模板入口；待模板语法及网页编辑器行为有明确契约后另立功能。 |
+| 节点挂件 | `GET /nodes/{slug}` 可含 `widgets`；`GET/PUT /nodes/{slug}/widgets` 读取/写入，写入需节点编辑权限。 | `widgets` 是节点配置/展示内容，不是主题正文 HTML、侧栏通用配置或旧主题插件挂件的兼容格式；目前没有可复用的客户端挂件编辑器。 | 保持隐藏，不把未知结构渲染成 HTML，也不复用旧挂件配置。 |
+| 节点外部频道 | `GET/POST /nodes/{slug}/channels` 及单项检查、更新、删除和同步路由；管理权限由节点角色决定。 | 记录外部内容源绑定；创建 webhook 等操作可能返回 `secret`，须按敏感凭据处理。它不是 `/chat/channels/{id}` 站内聊天频道，也不是普通主题列表。 | 不进入聊天频道 UI；无同步需求和秘密字段存储/展示契约前隐藏管理入口。 |
+| 推荐节点 | `GET /nodes/recommended`；公开读取。 | 返回 `nodes` 推荐集合，不等于个性化订阅列表、用户已加入节点或旧站分类首页排序。 | 可供未来独立发现页评估；当前不替换节点目录或首页排序。 |
+| 节点广场 | `GET /nodes/square`；公开读取。 | 返回 `groups`，是广场分组，不是聊天群、节点会员集合或全站分类树。 | 暂不映射现有群聊/节点目录；需产品确定入口与分组语义后另立页面任务。 |
+| 节点置顶与主题状态 | `GET /nodes/{slug}/pins`；`PUT /topics/{id}/state` 设置 `closed`、`pinned`、`pin_days`、`pinned_until`；写入按主题管理权限校验。 | 节点 pins 是节点范围的置顶数据；主题 state 是状态更新。现有详情页没有已确认的状态字段到旧置顶/关闭操作的授权映射，不能由展示标记推导可写。 | 保持管理操作隐藏；后续逐字段核对状态回读、时间语义、节点范围与权限后再接入。 |
+| 主题转发 | `GET /topics/{id}/repost-options`、`POST /topics/{id}/reposts`；登录，目标节点和审核权限由服务端决定。 | 响应/创建可带 `held`，表示转发可能待审核；它不是复制主题、跨节点发帖成功或原主题编辑。 | 不复用发帖/分享成功提示；待目标选择、held 流程与回读契约明确后作为独立动作评估。 |
+| 主题合并 | `GET /topics/{id}/merge-candidates`、`POST /topics/{id}/merge`（`target_id`、`reason`）；登录且需服务端审核权限。 | 候选主题和合并目标由 NodeLoc 模型定义；合并会改变主题身份/位置，与普通编辑或删除不同。客户端已有 `404 merged` 深链处理只用于跟随 `merged_into`，不授予合并权限。 | 只保留已确认的合并后跳转读取行为；合并候选和写入口隐藏，直到角色与目标响应样本明确。 |
+| 主题翻译 | `POST /posts/{id}/translation`；登录。 | 请求 `locale`，响应包含源语言、目标语言、标题和 HTML；是单帖转换结果，不是主题详情的替代字段，也不是本地 AI 翻译或全主题批量翻译。 | 不替换现有 AI 翻译菜单；若新增 NodeLoc 服务器翻译，另行确认目标语言选择、缓存、失败及 HTML 渲染契约。 |
+| live topics | `GET /live/topics`，使用 `since`、`scope`；公开/可读范围依路由规则。 | 返回 `created`、`ids` 等增量提示；回复另有 `GET /live/topics/{id}/replies`。没有完整主题对象，不能替代 MessageBus、聊天事件流或按 ID 批量取主题详情。 | 不接入当前实时消息通道；若以后用于主题列表刷新，只作为提示并按既有详情/list API 回读。 |
+| 个人 feed | `GET /feed/personal`；公开读取，支持 `seed`、`offset`、`limit`。`POST /feed/events` 是登录态事件采集。 | 读取返回 `topics`、`next_offset`；不是现有 latest/hot 排序的别名。事件采集会记录用户行为，不应因浏览列表而自动写入。 | 个人 feed 暂不替换首页；不自动接入 `/feed/events`，需另有产品目的、隐私和分页任务。 |
+| Onebox / link previews | `GET /link-previews`；公开读取，1–20 个 `url`，返回 `previews`。 | 是结构化预览数据，不是旧 `/onebox`、`/inline-onebox` 返回的可直接渲染 HTML；正文渲染器已有 HTML/Onebox 路径不能假定与此兼容。 | 不作为旧 Onebox API 的透明替换；仅在明确字段映射及安全渲染策略后新增适配。 |
+| 点击记录 | `POST /link-clicks`；公开路由，参数 `post_id`、`url`、`reason`，返回 `clicks`、`counted`。 | 属 NodeLoc 点击计数协议；与旧 `/clicks/track` 的触发时机、计数条件和隐私语义未证明相同。 | 不盲目复用旧自动上报；在确认哪些用户动作应记数及去重规则前不接入。 |
+| 新手节点选择 | `POST /onboarding/nodes`；登录，发送 `nodes`。 | 一次新手流程选择/加入节点的集合，不是节点目录分页、逐节点 membership 开关或所有用户可重复调用的批量管理契约。 | 不触发现有登录/引导流程；先确认首次登录条件、重复提交语义、失败回滚和网页端入口，再立专门任务。 |
+
+- [x] 完成端点、数据和权限边界盘点；上述写操作均未由“路由需要登录”推断为普通用户可用。当前无旧 UI 可直接复用的契约组合已明确保留、隐藏或另立 NodeLoc 新功能。
+- [x] 翻译定义为单帖转换；live topics 定义为增量提示。两者均不得作为通用实时消息、批量主题详情或普通主题读取接口。`/feed/events` 与 `/link-clicks` 的隐私/计数副作用不自动移植。
+- **网页端补充验证（非本评估的完成条件）**：本表的决定依据是官方路由文档与仓库现有 UI/API 契约，因此无需再向生产站点取证。后续如要实现某项能力，可由维护者在已登录网页中观察实际操作并提供去除 Cookie、Bearer、用户标识、webhook secret 和私密内容的请求方法、路径、状态码、请求字段及响应字段；只需观察网页自身已执行的请求，不要手工构造或重放写请求。公开页面/只读列表可用于核对发现页字段。
+- **真机后置**：本任务只完成能力评估、未新增客户端实现，真机操作不适用；若后续单项另立实现任务，按要求先推迟真机验收，并优先以网页 Network 和定向自动化核对接口/UI 契约。
+- **站点访问边界**：生产站点 `/api/` 曾因 `robots.txt` 拒绝自动访问，本任务未重试；若后续网页验证也被 robots 拒绝，不要绕过限制，由维护者从本人浏览器复制必要的脱敏信息。
+
 ### F-55 · 旧站生态、交易和外部服务收口
 
 - **依赖**：`F-03`；Notion 同步具体接入依赖 `F-11`。
