@@ -1,7 +1,11 @@
 import 'package:app_icons/app_icons.dart';
+
+import 'dart:async';
+
 import 'package:common_ui/common_ui.dart';
 import 'package:m3e_ui/m3e_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import '../models/nodeloc_message.dart';
 import '../l10n/s.dart';
@@ -398,29 +402,41 @@ class _NodeLocMessagesPageState extends State<NodeLocMessagesPage> {
                   itemCount: c.messages.length,
                   itemBuilder: (context, index) {
                     final message = c.messages[c.messages.length - index - 1];
-                    return ListTile(
-                      key: ValueKey(message.id),
-                      title: Text(message.sender),
-                      subtitle: message.deleted
-                          ? Text(context.l10n.chat_messageDeleted)
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (message.reply case final reply?)
-                                  Text('${reply.sender}: ${reply.excerpt}'),
-                                if (message.event != null)
-                                  Text(context.l10n.chat_nodeLocSystemMessage),
-                                NodeLocPostContent(
-                                  html: message.html,
-                                  site: _transport.site,
-                                  images: _images,
-                                ),
-                              ],
-                            ),
-                      onLongPress:
-                          c.canCompose && !message.deleted && c.canRequest
-                          ? () => setState(() => c.replyTo = message.id)
-                          : null,
+                    return VisibilityDetector(
+                      key: ValueKey(
+                        'nodeloc-read-${c.conversation.id}-${message.id}',
+                      ),
+                      onVisibilityChanged: (info) {
+                        if (info.visibleFraction >= 0.5) {
+                          unawaited(c.markReadUpTo(message.id));
+                        }
+                      },
+                      child: ListTile(
+                        key: ValueKey(message.id),
+                        title: Text(message.sender),
+                        subtitle: message.deleted
+                            ? Text(context.l10n.chat_messageDeleted)
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (message.reply case final reply?)
+                                    Text('${reply.sender}: ${reply.excerpt}'),
+                                  if (message.event != null)
+                                    Text(
+                                      context.l10n.chat_nodeLocSystemMessage,
+                                    ),
+                                  NodeLocPostContent(
+                                    html: message.html,
+                                    site: _transport.site,
+                                    images: _images,
+                                  ),
+                                ],
+                              ),
+                        onLongPress:
+                            c.canCompose && !message.deleted && c.canRequest
+                            ? () => setState(() => c.replyTo = message.id)
+                            : null,
+                      ),
                     );
                   },
                 ),

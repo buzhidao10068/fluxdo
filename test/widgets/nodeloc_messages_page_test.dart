@@ -14,19 +14,30 @@ import 'package:fluxdo/services/nodeloc/nodeloc_session.dart';
 import 'package:fluxdo/services/nodeloc/nodeloc_site_config.dart';
 import 'package:fluxdo/widgets/nodeloc/nodeloc_post_content.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import '../services/nodeloc/nodeloc_auth_test.dart' show AuthAdapter, authReply;
 
 void main() {
   late NodeLocSession session;
   late AuthAdapter adapter;
+  late Duration previousVisibilityInterval;
   setUpAll(() => LocaleSettings.setLocaleSync(AppLocale.zh));
   setUp(() {
+    VisibilityDetectorController.instance.notifyNow();
+    previousVisibilityInterval =
+        VisibilityDetectorController.instance.updateInterval;
+    VisibilityDetectorController.instance.updateInterval = Duration.zero;
     session = NodeLocSession(NodeLocSiteConfig.production)
       ..setAccount(userId: 42, bearerToken: 'account-a');
     adapter = AuthAdapter((_) => authReply({'messages': []}));
   });
-  tearDown(() => session.dispose());
+  tearDown(() {
+    VisibilityDetectorController.instance.notifyNow();
+    VisibilityDetectorController.instance.updateInterval =
+        previousVisibilityInterval;
+    session.dispose();
+  });
 
   Future<void> open(
     WidgetTester tester, {
@@ -161,11 +172,14 @@ void main() {
       await open(tester);
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
+      final messageRequests = adapter.requests
+          .where((request) => request.method == 'GET')
+          .toList();
       expect(
-        adapter.requests.last.uri.path,
+        messageRequests.last.uri.path,
         '/api/v1/chat/channels/$id/messages',
       );
-      expect(adapter.requests.last.uri.queryParameters['read'], '0');
+      expect(messageRequests.last.uri.queryParameters['read'], '0');
       expect(content(101), findsOneWidget);
       adapter.respond = (_) => authReply({
         'messages': [message(100)],
@@ -173,8 +187,13 @@ void main() {
       });
       await tester.tap(find.text(S.current.chat_nodeLocMore));
       await tester.pumpAndSettle();
-      expect(adapter.requests.last.uri.queryParameters['before'], '101');
-      expect(adapter.requests.last.uri.queryParameters['read'], '0');
+      final historyRequest = adapter.requests.lastWhere(
+        (request) =>
+            request.method == 'GET' &&
+            request.uri.queryParameters.containsKey('before'),
+      );
+      expect(historyRequest.uri.queryParameters['before'], '101');
+      expect(historyRequest.uri.queryParameters['read'], '0');
       expect(content(100), findsOneWidget);
       expect(content(101), findsOneWidget);
       expect(find.text(S.current.chat_nodeLocMore), findsNothing);
@@ -207,8 +226,10 @@ void main() {
       adapter.respond = (_) => authReply({'message': message(102)}, 201);
       await tester.tap(find.text(S.current.chat_send));
       await tester.pumpAndSettle();
-      expect(adapter.requests.last.method, 'POST');
-      expect(jsonDecode(adapter.requests.last.data as String), {
+      final sendRequest = adapter.requests.lastWhere(
+        (request) => request.method == 'POST',
+      );
+      expect(jsonDecode(sendRequest.data as String), {
         'raw': '回复正文',
         'reply_to': 101,
       });
@@ -349,7 +370,10 @@ void main() {
       await tester.longPress(find.byKey(const ValueKey(101)));
       await tester.pumpAndSettle();
       expect(find.text(S.current.chat_replyingTo('alex')), findsNothing);
-      expect(adapter.requests.length, 2);
+      expect(
+        adapter.requests.where((request) => request.method == 'GET'),
+        hasLength(2),
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -389,7 +413,10 @@ void main() {
     await tester.longPress(find.byKey(const ValueKey(101)));
     await tester.pumpAndSettle();
     expect(find.text(S.current.chat_replyingTo('alex')), findsNothing);
-    expect(adapter.requests.length, 1);
+    expect(
+      adapter.requests.where((request) => request.method == 'GET'),
+      hasLength(1),
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -438,7 +465,10 @@ void main() {
     await tester.enterText(draft, '发送由服务端验权');
     await tester.tap(find.text(S.current.chat_send));
     await tester.pumpAndSettle();
-    expect(adapter.requests.last.method, 'POST');
+    expect(
+      adapter.requests.lastWhere((request) => request.method == 'POST').method,
+      'POST',
+    );
     expect(find.text(S.current.network_forbidden), findsOneWidget);
     expect(tester.widget<TextField>(draft).controller!.text, '发送由服务端验权');
     expect(find.text(S.current.chat_replyingTo('alex')), findsOneWidget);
@@ -460,6 +490,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(S.current.network_unauthorized), findsOneWidget);
     expect(adapter.requests.length, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('可见消息提交准确标识，加载历史不回推已读位置', (tester) async {
+    final previousInterval =
+        VisibilityDetectorController.instance.updateInterval;
+    VisibilityDetectorController.instance.updateInterval = Duration.zero;
+    VisibilityDetectorController.instance.notifyNow();
+    addTearDown(() {
+      VisibilityDetectorController.instance.notifyNow();
+      VisibilityDetectorController.instance.updateInterval = previousInterval;
+    });
+    var historyRequested = false;
+    adapter.respond = (request) {
+      if (request.method == 'PUT') return authReply(null, 204);
+      if (request.uri.queryParameters.containsKey('before')) {
+        historyRequested = true;
+        return authReply({
+          'messages': [
+            {
+              'id': 110966,
+              'from_me': false,
+              'sender': 'alex',
+              'html': '<p>旧消息</p>',
+              'created_at': '2026-12-19T08:29:00Z',
+            },
+          ],
+          'next_before': null,
+        });
+      }
+      return authReply({
+        'messages': [
+          {
+            'id': 110967,
+            'from_me': false,
+            'sender': 'alex',
+            'html': '<p>当前消息</p>',
+            'created_at': '2026-12-19T08:30:00Z',
+          },
+        ],
+        'next_before': 110966,
+      });
+    };
+    await open(
+      tester,
+      chat: const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '频道',
+        joined: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final readRequests = adapter.requests
+        .where((request) => request.method == 'PUT')
+        .toList();
+    expect(readRequests, hasLength(1));
+    expect(
+      readRequests.single.uri.path,
+      '/api/v1/chat/conversations/5611/read',
+    );
+    expect(jsonDecode(readRequests.single.data as String), {
+      'message_id': 110967,
+    });
+
+    await tester.tap(find.text(S.current.chat_nodeLocMore));
+    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(historyRequested, isTrue);
+    expect(
+      adapter.requests.where((request) => request.method == 'PUT'),
+      hasLength(1),
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

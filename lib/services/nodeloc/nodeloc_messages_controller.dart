@@ -108,6 +108,13 @@ final class NodeLocChatController extends NodeLocMessagesController {
   bool sending = false;
   int? replyTo;
   bool get hasMore => _before != null;
+  int? _confirmedReadId;
+  int? _pendingReadId;
+  CancelToken? _readToken;
+  bool _readBusy = false;
+  Object? readError;
+  int? get confirmedReadId => _confirmedReadId;
+  bool get readBusy => _readBusy;
 
   Future<void> refresh() async {
     await run((token) async {
@@ -188,6 +195,69 @@ final class NodeLocChatController extends NodeLocMessagesController {
     return success;
   }
 
+  /// 只提交当前页面真正可见的消息；历史分页不会自动推进已读。
+  /// 服务器失败时保留 pending 游标，下一次可见性回调会重试，不提前显示成功。
+  Future<void> markReadUpTo(int messageId) async {
+    if (messageId <= 0 ||
+        !loaded ||
+        invalidated ||
+        !messages.any((message) => message.id == messageId)) {
+      return;
+    }
+    final confirmed = _confirmedReadId ?? 0;
+    if (messageId <= confirmed &&
+        (_pendingReadId == null || _pendingReadId! <= confirmed)) {
+      return;
+    }
+    if (_pendingReadId == null || messageId > _pendingReadId!) {
+      _pendingReadId = messageId;
+    }
+    if (_readBusy) return;
+    await _flushRead();
+  }
+
+  Future<void> _flushRead() async {
+    if (_readBusy) return;
+    _readBusy = true;
+    try {
+      while (!_disposed && !invalidated) {
+        final target = _pendingReadId;
+        if (target == null) break;
+        _pendingReadId = null;
+        final token = CancelToken();
+        _readToken = token;
+        readError = null;
+        try {
+          await service.markChatRead(
+            conversation.id,
+            target,
+            scope: scope,
+            cancelToken: token,
+          );
+          if (_disposed ||
+              token.isCancelled ||
+              invalidated ||
+              !identical(_readToken, token)) {
+            return;
+          }
+          if ((_confirmedReadId ?? 0) < target) {
+            _confirmedReadId = target;
+          }
+        } catch (failure) {
+          if (_disposed || invalidated || token.isCancelled) return;
+          readError = failure;
+          if ((_pendingReadId ?? 0) < target) _pendingReadId = target;
+          return;
+        } finally {
+          if (identical(_readToken, token)) _readToken = null;
+        }
+      }
+    } finally {
+      _readBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   List<NodeLocMessage> _ordered(Iterable<NodeLocMessage> values) {
     final items = {for (final item in values) item.id: item}.values.toList()
       ..sort((a, b) => a.id.compareTo(b.id));
@@ -196,6 +266,12 @@ final class NodeLocChatController extends NodeLocMessagesController {
 
   @override
   void clear() {
+    _readToken?.cancel();
+    _readToken = null;
+    _readBusy = false;
+    _confirmedReadId = null;
+    _pendingReadId = null;
+    readError = null;
     _nodeVerified = false;
     _messages = const [];
     _before = null;

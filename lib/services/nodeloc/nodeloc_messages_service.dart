@@ -18,6 +18,7 @@ final class NodeLocMessagesService {
     CancelToken? cancelToken,
     Map<String, dynamic>? query,
     Object? body,
+    int? expectedStatus,
   }) async {
     session.requireCurrent(scope);
     if (scope.userId == null) throw const NodeLocStaleSessionException();
@@ -30,7 +31,7 @@ final class NodeLocMessagesService {
         cancelToken: cancelToken,
         queryParameters: query,
         body: body,
-        expectedStatus: method == 'POST' ? 201 : 200,
+        expectedStatus: expectedStatus ?? (method == 'POST' ? 201 : 200),
       ),
     );
   }
@@ -127,6 +128,26 @@ final class NodeLocMessagesService {
       throw const FormatException('NodeLoc 聊天发送响应无效');
     }
     return NodeLocMessage.fromJson(result['message']);
+  }
+
+  /// 提交用户实际读到的最后一条消息。读取接口始终使用 read=0，只有这里推进已读。
+  Future<void> markChatRead(
+    int conversationId,
+    int messageId, {
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (conversationId <= 0 || messageId <= 0) {
+      throw ArgumentError('聊天会话或消息标识无效');
+    }
+    await _request(
+      'PUT',
+      'chat/conversations/$conversationId/read',
+      scope: scope,
+      cancelToken: cancelToken,
+      body: {'message_id': messageId},
+      expectedStatus: 204,
+    );
   }
 
   Future<NodeLocDirectPage> more(

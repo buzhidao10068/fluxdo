@@ -697,6 +697,145 @@ void main() {
     expect(controller.messages, isEmpty);
     expect(adapter.requests.length, 2);
   });
+  test('已读提交使用 PUT 和准确消息标识，204 成功后才更新游标', () async {
+    adapter.respond = (request) => request.method == 'PUT'
+        ? authReply(null, 204)
+        : authReply({
+            'messages': [_message(110966), _message(110967)],
+            'next_before': 110965,
+          });
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '频道',
+        joined: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    await controller.markReadUpTo(110967);
+    expect(controller.confirmedReadId, 110967);
+    final read = adapter.requests.singleWhere(
+      (request) => request.method == 'PUT',
+    );
+    expect(read.uri.path, '/api/v1/chat/conversations/5611/read');
+    expect(jsonDecode(read.data as String), {'message_id': 110967});
+    await controller.markReadUpTo(110967);
+    expect(
+      adapter.requests.where((request) => request.method == 'PUT'),
+      hasLength(1),
+    );
+  });
+
+  test('历史分页始终 read=0 且不会产生已读提交', () async {
+    var reads = 0;
+    adapter.respond = (request) {
+      if (request.method == 'GET') {
+        reads++;
+        return authReply({
+          'messages': [_message(reads == 1 ? 110967 : 110966)],
+          'next_before': reads == 1 ? 110966 : null,
+        });
+      }
+      return authReply(null, 204);
+    };
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '频道',
+        joined: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    await controller.loadMore();
+    expect(adapter.requests, hasLength(2));
+    expect(
+      adapter.requests.every((request) => request.method == 'GET'),
+      isTrue,
+    );
+    expect(
+      adapter.requests.every(
+        (request) => request.uri.queryParameters['read'] == '0',
+      ),
+      isTrue,
+    );
+    expect(controller.confirmedReadId, isNull);
+  });
+
+  test('已读提交失败不推进游标，下一次可见回调可以重试', () async {
+    var failed = true;
+    adapter.respond = (request) {
+      if (request.method == 'PUT' && failed) {
+        failed = false;
+        return authReply({
+          'error': {'code': 'temporary_failure'},
+        }, 500);
+      }
+      return request.method == 'PUT'
+          ? authReply(null, 204)
+          : authReply({
+              'messages': [_message(110967)],
+            });
+    };
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '频道',
+        joined: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    await controller.markReadUpTo(110967);
+    expect(controller.confirmedReadId, isNull);
+    expect(controller.readError, isA<NodeLocApiException>());
+    await controller.markReadUpTo(110967);
+    expect(controller.confirmedReadId, 110967);
+    expect(
+      adapter.requests.where((request) => request.method == 'PUT'),
+      hasLength(2),
+    );
+  });
+
+  test('账号切换会丢弃在途已读响应', () async {
+    final entered = Completer<void>();
+    final response = Completer<ResponseBody>();
+    adapter.respond = (request) {
+      if (request.method == 'PUT') {
+        entered.complete();
+        return response.future;
+      }
+      return authReply({
+        'messages': [_message(110967)],
+      });
+    };
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '频道',
+        joined: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    final pending = controller.markReadUpTo(110967);
+    await entered.future;
+    session.setAccount(userId: 43, bearerToken: 'account-b');
+    response.complete(authReply(null, 204));
+    await pending;
+    expect(controller.confirmedReadId, isNull);
+    expect(controller.readError, isNull);
+    expect(controller.messages, isEmpty);
+  });
 }
 
 Map<String, Object?> _message(int id) => {
