@@ -133,6 +133,423 @@ void main() {
     expect(adapter.requests, isEmpty);
   });
 
+  test('频道和群聊总览解析字段，消息分页并发送 reply_to', () async {
+    adapter.respond = (request) {
+      if (request.method == 'GET' && request.uri.path.endsWith('/chat')) {
+        return authReply({
+          'channels': [
+            {
+              'id': 5611,
+              'slug': 'chit-chat',
+              'name': '吹水群',
+              'description': '',
+              'joined': true,
+              'staff_only': false,
+              'unread_count': 3,
+              'muted': true,
+              'last_message_at': '2026-12-19T17:42:43.229266+08:00',
+            },
+          ],
+          'groups': [
+            {
+              'id': 61,
+              'name': '测试群聊',
+              'member_count': 2,
+              'members': ['alex', 'sam'],
+            },
+          ],
+          'directs': [],
+        });
+      }
+      if (request.method == 'GET') {
+        return authReply({
+          'conversation_id': 5611,
+          'last_read_id': 110968,
+          'next_before': 110552,
+          'messages': [_message(101)],
+        });
+      }
+      return authReply({'message': _message(102)}, 201);
+    };
+    final overview = await service.chatOverview(scope: session.scope);
+    expect(overview.channels.single.name, '吹水群');
+    expect(overview.channels.single.unreadCount, 3);
+    expect(overview.groups.single.name, '测试群聊');
+    expect(overview.groups.single.joined, isTrue);
+    final page = await service.readChat(5611, scope: session.scope);
+    expect(page.nextBefore, 110552);
+    expect(
+      adapter.requests.last.uri.path,
+      '/api/v1/chat/channels/5611/messages',
+    );
+    expect(adapter.requests.last.uri.queryParameters, {
+      'limit': '30',
+      'read': '0',
+    });
+    await service.readChat(5611, after: 110960, scope: session.scope);
+    expect(adapter.requests.last.uri.queryParameters, {
+      'limit': '100',
+      'read': '0',
+      'after': '110960',
+    });
+    await service.readChat(5611, before: 110552, scope: session.scope);
+    expect(adapter.requests.last.uri.queryParameters, {
+      'limit': '30',
+      'read': '0',
+      'before': '110552',
+    });
+    final sent = await service.sendChat(
+      5611,
+      '回复',
+      replyTo: 101,
+      scope: session.scope,
+    );
+    expect(sent.id, 102);
+    expect(jsonDecode(adapter.requests.last.data as String), {
+      'raw': '回复',
+      'reply_to': 101,
+    });
+  });
+
+  test('总览请求 nodes=1，同名公共频道与节点群分别保留，换号清空节点群', () async {
+    adapter.respond = (_) => authReply({
+      'directs': [],
+      'channels': [
+        {'id': 5611, 'slug': 'chit-chat', 'name': '吹水群', 'joined': true},
+      ],
+      'nodes': [_node()],
+    });
+    final controller = NodeLocDirectsController(service);
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    expect(controller.error, isNull);
+    expect(adapter.requests.single.uri.queryParameters, {'nodes': '1'});
+    expect(controller.channels.single.id, 5611);
+    expect(controller.nodes.single.id, 17472);
+    expect(controller.nodes.single.kind, NodeLocChatKind.node);
+    expect(controller.nodes.single.joined, isTrue);
+    expect(controller.nodes.single.muted, isTrue);
+    session.setAnonymous();
+    expect(controller.nodes, isEmpty);
+    expect(controller.channels, isEmpty);
+  });
+
+  test('节点群先读详情再使用详情 ID 分页、引用发送，不使用总览 ID', () async {
+    adapter.respond = (request) {
+      if (request.uri.path.endsWith('/chat/nodes/chit-chat')) {
+        return authReply({..._node(), 'id': 18000});
+      }
+      if (request.method == 'POST') {
+        return authReply({'message': _message(102)}, 201);
+      }
+      return authReply({
+        'messages': [_message(101)],
+        'next_before': 101,
+      });
+    };
+    final controller = NodeLocChatController(service, _nodeConversation());
+    addTearDown(controller.dispose);
+    expect(controller.canCompose, isFalse);
+    expect(await controller.send('还没取详情'), isFalse);
+    await controller.refresh();
+    expect(controller.error, isNull);
+    expect(controller.canCompose, isTrue);
+    expect(adapter.requests.first.uri.path, '/api/v1/chat/nodes/chit-chat');
+    expect(
+      adapter.requests.last.uri.path,
+      '/api/v1/chat/channels/18000/messages',
+    );
+    await controller.loadMore();
+    expect(adapter.requests.last.uri.queryParameters['before'], '101');
+    controller.replyTo = 101;
+    expect(await controller.send('节点群回复'), isTrue);
+    expect(
+      adapter.requests.last.uri.path,
+      '/api/v1/chat/channels/18000/messages',
+    );
+    expect(jsonDecode(adapter.requests.last.data as String), {
+      'raw': '节点群回复',
+      'reply_to': 101,
+    });
+    expect(controller.replyTo, isNull);
+  });
+
+  for (final deny in [
+    'not_member',
+    'read_only',
+    'muted',
+    'managers',
+    'new_member',
+    'future_reason',
+  ]) {
+    test('节点群详情限制 $deny 时可读但不能发送，禁言到期不在客户端自行解禁', () async {
+      adapter.respond = (request) => authReply(
+        request.uri.path.contains('/chat/nodes/')
+            ? {..._node(), 'deny': deny, 'deny_until': '2020-01-01T00:00:00Z'}
+            : {
+                'messages': [_message(101)],
+              },
+      );
+      final controller = NodeLocChatController(service, _nodeConversation());
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      expect(controller.error, isNull);
+      expect(controller.loaded, isTrue);
+      expect(controller.messages.single.id, 101);
+      expect(controller.canCompose, isFalse);
+      expect(await controller.send('正文'), isFalse);
+      expect(adapter.requests.length, 2);
+    });
+  }
+
+  test('节点群详情缺少成员资格时不按总览资格发送', () async {
+    adapter.respond = (request) => authReply(
+      request.uri.path.contains('/chat/nodes/')
+          ? {..._node(), 'member': false}
+          : {'messages': []},
+    );
+    final controller = NodeLocChatController(service, _nodeConversation());
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    expect(controller.conversation.joined, isFalse);
+    expect(await controller.send('正文'), isFalse);
+    expect(adapter.requests.length, 2);
+  });
+
+  test('节点详情失败清除旧权限与历史，重试成功后才恢复发送', () async {
+    final controller = NodeLocChatController(service, _nodeConversation());
+    addTearDown(controller.dispose);
+    void allow() {
+      adapter.respond = (request) => authReply(
+        request.uri.path.contains('/chat/nodes/')
+            ? _node()
+            : {
+                'messages': [_message(101)],
+                'next_before': 101,
+              },
+      );
+    }
+
+    allow();
+    await controller.refresh();
+    expect(controller.canCompose, isTrue);
+    controller.replyTo = 101;
+    adapter.respond = (_) => authReply({
+      'error': {'code': 'not_found'},
+    }, 404);
+    await controller.refresh();
+    expect(controller.error, isA<NodeLocApiException>());
+    expect(controller.permissionsReady, isFalse);
+    expect(controller.messages, isEmpty);
+    expect(controller.replyTo, isNull);
+    expect(controller.loaded, isFalse);
+    expect(controller.hasMore, isFalse);
+    expect(await controller.send('正文'), isFalse);
+    expect(adapter.requests.length, 3);
+    allow();
+    await controller.refresh();
+    expect(controller.canCompose, isTrue);
+    expect(controller.error, isNull);
+    adapter.respond = (request) => authReply(
+      request.uri.path.contains('/chat/nodes/')
+          ? {..._node(), 'deny': 'read_only'}
+          : {
+              'messages': [_message(101)],
+            },
+    );
+    await controller.refresh();
+    expect(controller.canCompose, isFalse);
+    expect(await controller.send('正文'), isFalse);
+  });
+
+  test('节点群发送被拒绝后须刷新权限才能继续发送', () async {
+    adapter.respond = (request) => authReply(
+      request.uri.path.contains('/chat/nodes/') ? _node() : {'messages': []},
+    );
+    final controller = NodeLocChatController(service, _nodeConversation());
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    adapter.respond = (_) => authReply({
+      'error': {'code': 'forbidden'},
+    }, 403);
+    expect(await controller.send('正文'), isFalse);
+    expect(controller.canCompose, isFalse);
+    expect(await controller.send('重试'), isFalse);
+    expect(adapter.requests.length, 3);
+  });
+
+  test('节点详情迟到且身份已变化时不继续读取消息或恢复权限', () async {
+    final entered = Completer<void>();
+    final response = Completer<ResponseBody>();
+    adapter.respond = (_) {
+      entered.complete();
+      return response.future;
+    };
+    final controller = NodeLocChatController(service, _nodeConversation());
+    addTearDown(controller.dispose);
+    final loading = controller.refresh();
+    await entered.future;
+    expect(controller.canCompose, isFalse);
+    session.setAccount(userId: 43, bearerToken: 'account-b');
+    response.complete(authReply(_node()));
+    await loading;
+    expect(controller.loaded, isFalse);
+    expect(controller.canCompose, isFalse);
+    expect(controller.messages, isEmpty);
+    expect(adapter.requests.length, 1);
+  });
+
+  test('频道正文上限为 4000 字符且无效正文不发请求', () async {
+    for (final raw in ['', ' ', List.filled(4001, '字').join()]) {
+      await expectLater(
+        service.sendChat(5611, raw, scope: session.scope),
+        throwsArgumentError,
+      );
+    }
+    expect(adapter.requests, isEmpty);
+  });
+
+  test('频道历史合并去重、失败可重试、游标停滞保留已加载消息', () async {
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '频道',
+        joined: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    adapter.respond = (_) => authReply({
+      'messages': [_message(102), _message(103), _message(102)],
+      'next_before': 102,
+    });
+    await controller.refresh();
+    expect(controller.messages.map((m) => m.id), [102, 103]);
+    adapter.respond = (_) => authReply({
+      'error': {'code': 'forbidden'},
+    }, 403);
+    await controller.loadMore();
+    expect(controller.error, isA<NodeLocApiException>());
+    expect(controller.hasMore, isTrue);
+    adapter.respond = (_) => authReply({
+      'messages': [_message(101), _message(102)],
+      'next_before': 101,
+    });
+    await controller.loadMore();
+    expect(controller.error, isNull);
+    expect(controller.messages.map((m) => m.id), [101, 102, 103]);
+    await controller.loadMore();
+    expect(controller.error, isA<FormatException>());
+    expect(controller.messages.map((m) => m.id), [101, 102, 103]);
+    adapter.respond = (_) => authReply({
+      'messages': [_message(100)],
+      'next_before': null,
+    });
+    await controller.loadMore();
+    expect(controller.messages.map((m) => m.id), [100, 101, 102, 103]);
+    expect(controller.hasMore, isFalse);
+    final count = adapter.requests.length;
+    await controller.loadMore();
+    expect(adapter.requests.length, count);
+    expect(
+      adapter.requests.every((r) => r.uri.queryParameters['read'] == '0'),
+      isTrue,
+    );
+  });
+
+  test('staff_only 频道保留可读历史并由服务端校验发送权限', () async {
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 5611,
+        kind: NodeLocChatKind.channel,
+        name: '站务频道',
+        joined: true,
+        staffOnly: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    adapter.respond = (request) => request.method == 'GET'
+        ? authReply({
+            'messages': [_message(101)],
+          })
+        : authReply({
+            'error': {'code': 'forbidden'},
+          }, 403);
+
+    await controller.refresh();
+
+    expect(controller.loaded, isTrue);
+    expect(controller.messages.single.id, 101);
+    expect(controller.canCompose, isTrue);
+    expect(await controller.send('由服务端校验权限'), isFalse);
+    expect(controller.canCompose, isTrue);
+    expect(adapter.requests, hasLength(2));
+    expect(adapter.requests.last.method, 'POST');
+    expect(
+      adapter.requests.last.uri.path,
+      '/api/v1/chat/channels/5611/messages',
+    );
+  });
+
+  test('未加入和成员字段缺失的频道均不能发送', () async {
+    for (final joined in [false, null]) {
+      final conversation = NodeLocChatConversation.fromJson({
+        'id': 5611,
+        'name': '频道',
+        'joined': ?joined,
+      }, kind: NodeLocChatKind.channel);
+      final controller = NodeLocChatController(service, conversation);
+      await controller.refresh();
+      expect(await controller.send('正文'), isFalse);
+      controller.dispose();
+    }
+    expect(adapter.requests.every((r) => r.method == 'GET'), isTrue);
+  });
+
+  test('群聊发送失败保留回复目标、连点去重、换号隔离迟到结果', () async {
+    final controller = NodeLocChatController(
+      service,
+      const NodeLocChatConversation(
+        id: 61,
+        kind: NodeLocChatKind.group,
+        name: '群聊',
+        joined: true,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.refresh();
+    controller.replyTo = 101;
+    adapter.respond = (_) => authReply({
+      'error': {'code': 'forbidden'},
+    }, 403);
+    expect(await controller.send('正文'), isFalse);
+    expect(controller.replyTo, 101);
+    final entered = Completer<void>();
+    final response = Completer<ResponseBody>();
+    adapter.respond = (_) {
+      entered.complete();
+      return response.future;
+    };
+    final pending = controller.send('正文');
+    await entered.future;
+    expect(await controller.send('正文'), isFalse);
+    expect(jsonDecode(adapter.requests.last.data as String), {
+      'raw': '正文',
+      'reply_to': 101,
+    });
+    expect(adapter.requests.last.uri.path, '/api/v1/chat/channels/61/messages');
+    session.setAccount(userId: 43, bearerToken: 'account-b');
+    response.complete(authReply({'message': _message(102)}, 201));
+    expect(await pending, isFalse);
+    expect(controller.messages, isEmpty);
+    expect(controller.replyTo, isNull);
+    expect(controller.loaded, isFalse);
+    expect(await controller.send('正文'), isFalse);
+    expect(adapter.requests.length, 3);
+  });
+
   test('空白和超长正文均不发请求', () async {
     for (final raw in ['', '   ', List.filled(10001, '字').join()]) {
       await expectLater(
@@ -237,10 +654,12 @@ void main() {
     final loading = controller.refresh();
     await entered.future;
     controller.dispose();
-    response.complete(authReply({
-      'conversation_id': 17,
-      'messages': [_message(101)],
-    }));
+    response.complete(
+      authReply({
+        'conversation_id': 17,
+        'messages': [_message(101)],
+      }),
+    );
     await loading;
     expect(controller.messages, isEmpty);
     expect(controller.conversationId, isNull);
@@ -287,3 +706,15 @@ Map<String, Object?> _message(int id) => {
   'html': '<p>hello</p>',
   'created_at': '2026-11-29T08:31:00Z',
 };
+
+Map<String, Object?> _node() => {
+  'id': 17472,
+  'slug': 'chit-chat',
+  'name': '杂谈',
+  'member': true,
+  'level': 'quiet',
+  'mode': 'on',
+};
+
+NodeLocChatConversation _nodeConversation() =>
+    NodeLocChatConversation.fromJson(_node(), kind: NodeLocChatKind.node);

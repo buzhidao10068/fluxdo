@@ -43,6 +43,92 @@ final class NodeLocMessagesService {
     overview: true,
   );
 
+  Future<NodeLocChatOverview> chatOverview({
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async => NodeLocChatOverview.fromJson(
+    await _request(
+      'GET',
+      'chat',
+      scope: scope,
+      cancelToken: cancelToken,
+      query: {'nodes': 1},
+    ),
+  );
+
+  Future<NodeLocChatConversation> nodeChat(
+    String slug, {
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (slug.trim().isEmpty) throw ArgumentError('节点标识不能为空');
+    return NodeLocChatConversation.fromJson(
+      await _request(
+        'GET',
+        'chat/nodes/${Uri.encodeComponent(slug)}',
+        scope: scope,
+        cancelToken: cancelToken,
+      ),
+      kind: NodeLocChatKind.node,
+    );
+  }
+
+  String _chatPath(int id) {
+    if (id <= 0) throw ArgumentError('聊天会话标识无效');
+    return 'chat/channels/$id/messages';
+  }
+
+  Future<NodeLocMessagePage> readChat(
+    int id, {
+    required NodeLocSessionScope scope,
+    int? before,
+    int? after,
+    int? limit,
+    CancelToken? cancelToken,
+  }) async {
+    final pageSize = limit ?? (after == null ? 30 : 100);
+    if ((before != null && after != null) || pageSize < 1) {
+      throw ArgumentError('聊天消息分页参数无效');
+    }
+    return NodeLocMessagePage.fromJson(
+      await _request(
+        'GET',
+        _chatPath(id),
+        scope: scope,
+        cancelToken: cancelToken,
+        query: {
+          'limit': pageSize,
+          'read': 0,
+          'before': ?before,
+          'after': ?after,
+        },
+      ),
+    );
+  }
+
+  Future<NodeLocMessage> sendChat(
+    int id,
+    String raw, {
+    int? replyTo,
+    required NodeLocSessionScope scope,
+    CancelToken? cancelToken,
+  }) async {
+    if (raw.trim().isEmpty || raw.runes.length > 4000) {
+      throw ArgumentError('频道或群聊正文须为 1–4000 字符');
+    }
+    final result = await _request(
+      'POST',
+      _chatPath(id),
+      scope: scope,
+      cancelToken: cancelToken,
+      body: {'raw': raw, 'reply_to': ?replyTo},
+    );
+    if (result is! Map<String, dynamic>) {
+      throw const FormatException('NodeLoc 聊天发送响应无效');
+    }
+    return NodeLocMessage.fromJson(result['message']);
+  }
+
   Future<NodeLocDirectPage> more(
     NodeLocDirectCursor cursor, {
     required NodeLocSessionScope scope,

@@ -86,19 +86,144 @@ abstract class NodeLocMessagesController extends ChangeNotifier {
   }
 }
 
+final class NodeLocChatController extends NodeLocMessagesController {
+  NodeLocChatController(super.service, NodeLocChatConversation conversation)
+    : _conversation = conversation;
+  NodeLocChatConversation _conversation;
+  NodeLocChatConversation get conversation => _conversation;
+  bool _nodeVerified = false;
+  bool get permissionsReady =>
+      conversation.kind != NodeLocChatKind.node || _nodeVerified;
+  bool get canCompose =>
+      !invalidated &&
+      !_disposed &&
+      loaded &&
+      permissionsReady &&
+      conversation.joined &&
+      conversation.deny == null;
+  List<NodeLocMessage> _messages = const [];
+  List<NodeLocMessage> get messages => _messages;
+  int? _before;
+  bool loaded = false;
+  bool sending = false;
+  int? replyTo;
+  bool get hasMore => _before != null;
+
+  Future<void> refresh() async {
+    await run((token) async {
+      if (conversation.kind == NodeLocChatKind.node) {
+        // 每次刷新都重新验证权限，失败后不能沿用上次的发言资格。
+        clear();
+        final detail = await service.nodeChat(
+          conversation.slug ?? '',
+          scope: scope,
+          cancelToken: token,
+        );
+        if (_disposed || token.isCancelled || invalidated) return;
+        _conversation = detail;
+        _nodeVerified = true;
+      }
+      final page = await service.readChat(
+        conversation.id,
+        scope: scope,
+        cancelToken: token,
+      );
+      if (_disposed || token.isCancelled || invalidated) return;
+      _messages = _ordered(page.messages);
+      _before = page.nextBefore;
+      loaded = true;
+    });
+  }
+
+  Future<void> loadMore() async {
+    final before = _before;
+    if (before == null) return;
+    await run((token) async {
+      final page = await service.readChat(
+        conversation.id,
+        before: before,
+        scope: scope,
+        cancelToken: token,
+      );
+      if (_disposed || token.isCancelled || invalidated) return;
+      if (page.nextBefore == before) {
+        throw const FormatException('NodeLoc 聊天消息游标未推进');
+      }
+      _messages = _ordered([...page.messages, ..._messages]);
+      _before = page.nextBefore;
+    });
+  }
+
+  Future<bool> send(String raw) async {
+    if (!canRequest ||
+        !canCompose ||
+        sending ||
+        !loaded ||
+        raw.trim().isEmpty ||
+        raw.runes.length > 4000) {
+      return false;
+    }
+    sending = true;
+    final target = replyTo;
+    final success = await run((token) async {
+      final message = await service.sendChat(
+        conversation.id,
+        raw,
+        replyTo: target,
+        scope: scope,
+        cancelToken: token,
+      );
+      if (_disposed || token.isCancelled || invalidated) return;
+      _messages = _ordered([..._messages, message]);
+      replyTo = null;
+    });
+    sending = false;
+    if (!success && conversation.kind == NodeLocChatKind.node) {
+      if (error case NodeLocApiException(statusCode: 403 || 404)) {
+        _nodeVerified = false;
+        replyTo = null;
+      }
+    }
+    if (!_disposed) notifyListeners();
+    return success;
+  }
+
+  List<NodeLocMessage> _ordered(Iterable<NodeLocMessage> values) {
+    final items = {for (final item in values) item.id: item}.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    return List.unmodifiable(items);
+  }
+
+  @override
+  void clear() {
+    _nodeVerified = false;
+    _messages = const [];
+    _before = null;
+    loaded = false;
+    sending = false;
+    replyTo = null;
+  }
+}
+
 final class NodeLocDirectsController extends NodeLocMessagesController {
   NodeLocDirectsController(super.service);
   List<NodeLocDirect> _items = const [];
   List<NodeLocDirect> get items => _items;
+  List<NodeLocChatConversation> channels = const [];
+  List<NodeLocChatConversation> groups = const [];
+  List<NodeLocChatConversation> nodes = const [];
   NodeLocDirectCursor? _next;
   bool get hasMore => _next != null;
 
   Future<void> refresh() async {
     await run((token) async {
-      final page = await service.overview(scope: scope, cancelToken: token);
+      final page = await service.chatOverview(scope: scope, cancelToken: token);
       if (_disposed || token.isCancelled || invalidated) return;
-      _items = _merge(const [], page.conversations);
-      _next = page.next;
+      _items = _merge(const [], page.directs);
+      _next = page.directsNext;
+      channels = page.channels;
+      groups = page.groups;
+      nodes = page.nodes;
     });
   }
 
@@ -132,6 +257,9 @@ final class NodeLocDirectsController extends NodeLocMessagesController {
   void clear() {
     _items = const [];
     _next = null;
+    channels = const [];
+    groups = const [];
+    nodes = const [];
   }
 }
 

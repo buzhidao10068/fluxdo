@@ -15,6 +15,9 @@ String _text(Object? value) {
   throw const FormatException('NodeLoc 私信文本格式无效');
 }
 
+String? _optionalText(Object? value) =>
+    value is String && value.trim().isNotEmpty ? value : null;
+
 /// 私信列表的双游标；保留服务端时间原文，避免丢失精度或时区。
 final class NodeLocDirectCursor {
   const NodeLocDirectCursor(this.before, this.beforeId);
@@ -63,6 +66,119 @@ final class NodeLocDirectPage {
     return NodeLocDirectPage(
       List.unmodifiable(items.map(NodeLocDirect.fromJson)),
       NodeLocDirectCursor.parse(json[overview ? 'directs_next' : 'next']),
+    );
+  }
+}
+
+enum NodeLocChatKind { channel, group, node }
+
+/// GET /chat 中的频道、群聊或节点群。id 用于频道消息路由。
+final class NodeLocChatConversation {
+  const NodeLocChatConversation({
+    required this.id,
+    required this.kind,
+    required this.name,
+    this.slug,
+    this.description,
+    this.joined = false,
+    this.staffOnly = false,
+    this.unreadCount = 0,
+    this.muted = false,
+    this.excerpt,
+    this.lastSender,
+    this.lastMessageAt,
+    this.deny,
+    this.denyUntil,
+  });
+  final int id;
+  final NodeLocChatKind kind;
+  final String name;
+  final String? slug;
+  final String? description;
+  final bool joined;
+  final bool staffOnly;
+  final int unreadCount;
+  final bool muted;
+  final String? excerpt;
+  final String? lastSender;
+  final DateTime? lastMessageAt;
+  final String? deny;
+  final DateTime? denyUntil;
+
+  factory NodeLocChatConversation.fromJson(
+    Object? value, {
+    required NodeLocChatKind kind,
+  }) {
+    final json = _object(value);
+    final slug = _optionalText(json['slug']);
+    if (kind == NodeLocChatKind.node && slug == null) {
+      throw const FormatException('NodeLoc 节点群标识无效');
+    }
+    final id = _id(json['id']);
+    final name = _text(json['name'] ?? slug);
+    final last = json['last_message_at'];
+    return NodeLocChatConversation(
+      id: id,
+      kind: kind,
+      name: name,
+      slug: slug,
+      description: _optionalText(json['description']),
+      // 群聊总览只返回成员所在的群；节点群随节点成员关系变化。
+      joined: switch (kind) {
+        NodeLocChatKind.group => true,
+        NodeLocChatKind.channel => json['joined'] == true,
+        NodeLocChatKind.node => json['member'] == true,
+      },
+      staffOnly: json['staff_only'] == true,
+      unreadCount: json['unread_count'] is int && json['unread_count'] >= 0
+          ? json['unread_count'] as int
+          : 0,
+      muted: kind == NodeLocChatKind.node
+          ? json['level'] != 'notify'
+          : json['muted'] == true,
+      excerpt: _optionalText(json['excerpt']),
+      lastSender: _optionalText(json['last_sender']),
+      lastMessageAt: last is String ? TimeUtils.parseUtcTime(last) : null,
+      deny: _optionalText(json['deny']),
+      denyUntil: json['deny_until'] is String
+          ? TimeUtils.parseUtcTime(json['deny_until'] as String)
+          : null,
+    );
+  }
+}
+
+final class NodeLocChatOverview {
+  const NodeLocChatOverview({
+    required this.directs,
+    required this.channels,
+    required this.groups,
+    this.nodes = const [],
+    this.directsNext,
+  });
+  final List<NodeLocDirect> directs;
+  final List<NodeLocChatConversation> channels;
+  final List<NodeLocChatConversation> groups;
+  final List<NodeLocChatConversation> nodes;
+  final NodeLocDirectCursor? directsNext;
+
+  factory NodeLocChatOverview.fromJson(Object? value) {
+    final json = _object(value);
+    final directs = NodeLocDirectPage.fromJson(json, overview: true);
+    List<NodeLocChatConversation> read(String key, NodeLocChatKind kind) {
+      final items = json[key];
+      if (items == null) return const [];
+      if (items is! List) throw const FormatException('NodeLoc 聊天会话列表格式无效');
+      return List.unmodifiable(
+        items.map((item) => NodeLocChatConversation.fromJson(item, kind: kind)),
+      );
+    }
+
+    return NodeLocChatOverview(
+      directs: directs.conversations,
+      directsNext: directs.next,
+      channels: read('channels', NodeLocChatKind.channel),
+      groups: read('groups', NodeLocChatKind.group),
+      nodes: read('nodes', NodeLocChatKind.node),
     );
   }
 }
@@ -131,9 +247,16 @@ final class NodeLocMessage {
 }
 
 final class NodeLocMessagePage {
-  const NodeLocMessagePage(this.messages, this.conversationId);
+  const NodeLocMessagePage(
+    this.messages,
+    this.conversationId,
+    this.nextBefore,
+    this.nextAfter,
+  );
   final List<NodeLocMessage> messages;
   final int? conversationId;
+  final int? nextBefore;
+  final int? nextAfter;
 
   factory NodeLocMessagePage.fromJson(Object? value) {
     final json = _object(value);
@@ -142,6 +265,8 @@ final class NodeLocMessagePage {
     return NodeLocMessagePage(
       List.unmodifiable(items.map(NodeLocMessage.fromJson)),
       json['conversation_id'] == null ? null : _id(json['conversation_id']),
+      json['next_before'] == null ? null : _id(json['next_before']),
+      json['next_after'] == null ? null : _id(json['next_after']),
     );
   }
 }
