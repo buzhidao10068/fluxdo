@@ -22,7 +22,6 @@ import 'bookmarks_page.dart';
 import 'export_history_page.dart';
 import 'my_browser_page.dart';
 import 'my_topics_page.dart';
-import 'my_badges_page.dart';
 import 'user_profile_page.dart';
 import 'trust_level_requirements_page.dart';
 
@@ -893,15 +892,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           onTap: () => Navigator.push(
             context,
             InteractionPageRoute(builder: (_) => const PendingPostsPage()),
-          ),
-        ),
-        _buildOptionTile(
-          icon: Symbols.military_tech_rounded,
-          iconColor: context.appColors.amber[700]!,
-          title: context.l10n.profile_myBadges,
-          onTap: () => Navigator.push(
-            context,
-            InteractionPageRoute(builder: (_) => const MyBadgesPage()),
           ),
         ),
         _buildOptionTile(
