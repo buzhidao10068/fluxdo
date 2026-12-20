@@ -101,6 +101,11 @@ Future<void> _applyAndroidDisplayMode(SharedPreferences prefs) async {
 }
 
 Future<void> main() async {
+  // 旧协议升级实体机侧装测试使用独立数据目录，避免碰触日常 FluxDO 的
+  // Documents\logs 与系统临时目录。此开关仅用于测试构建。
+  const protocolUpgradeValidation = bool.fromEnvironment(
+    'FLUXLOC_PROTOCOL_UPGRADE_VALIDATION',
+  );
   FluxdoWidgetsBinding.ensureInitialized();
   if (await closeLegacyDesktopMiniAppWindow()) return;
   if (Platform.isAndroid) {
@@ -167,14 +172,13 @@ Future<void> main() async {
 
   // 固定使用 NodeLoc。启动只准备本地外壳，社区请求由页面按需发起。
   final prefsFuture = SharedPreferences.getInstance();
-  final futures = <Future<void>>[
-    prefsFuture,
-    TimeUtils.initialize(),
-    LogWriter.init(),
-    ThemeRegistry.loadBuiltins(),
-    FontCatalog.load(),
-    FestivalCalendar.load(),
-  ];
+  final futures = <Future<void>>[prefsFuture, TimeUtils.initialize()];
+  if (!protocolUpgradeValidation) {
+    futures.add(LogWriter.init());
+    futures.add(ThemeRegistry.loadBuiltins());
+    futures.add(FontCatalog.load());
+    futures.add(FestivalCalendar.load());
+  }
   // 桌面平台初始化 window_manager 和 flutter_acrylic
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
     futures.add(windowManager.ensureInitialized());
@@ -182,17 +186,22 @@ Future<void> main() async {
   }
   await Future.wait(futures);
   final prefs = await prefsFuture;
-  // 已下载字体：扫描安装目录，并在首帧前注册已选字体，避免先闪系统字体
-  await FontDownloadService.instance.initialize(prefs);
-  await ThemeNotifier.preloadFonts(prefs);
+  if (!protocolUpgradeValidation) {
+    // 已下载字体：扫描安装目录，并在首帧前注册已选字体，避免先闪系统字体
+    await FontDownloadService.instance.initialize(prefs);
+    await ThemeNotifier.preloadFonts(prefs);
+  }
 
   // 只清理已进入临时回收区的目录和过期图片缓存，不执行旧站 Cookie 迁移。
-  unawaited(() async {
-    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
-    await Future<void>.delayed(const Duration(seconds: 60));
-    await MigrationService.purgeTrash();
-    await BlobImageCache.sweep(prefs);
-  }());
+  // 侧装协议验证期间禁用系统临时目录清理，避免影响同账户的正式客户端。
+  if (!protocolUpgradeValidation) {
+    unawaited(() async {
+      await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+      await Future<void>.delayed(const Duration(seconds: 60));
+      await MigrationService.purgeTrash();
+      await BlobImageCache.sweep(prefs);
+    }());
+  }
 
   // release 下按设置开关启用性能监控(debug/profile 已在上方无条件启用)
   if (kReleaseMode && (prefs.getBool(FrameJankMonitor.prefKey) ?? false)) {
