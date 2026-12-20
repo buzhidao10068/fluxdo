@@ -747,6 +747,22 @@ NodeLoc 是应用固定的默认社区站点；不提供站点切换，也不保
 - **范围**：分别盘点并标注旧 Linux.do Credit 打赏、LDC/CDK OAuth、mini-app API、Notion 内容同步、外部媒体宿主、支付等。NodeLoc 能量、tips、积分转账、抽奖、担保交易和 NodeLoc 小程序是其自身业务，不是旧协议替代品。未来接入交易时按端点要求发送稳定的 `Idempotency-Key`，与用户 Bearer 和商户签名分开。
 - **验收**：每个旧入口有且只有「适配新数据源」「保持独立服务」「隐藏」或「另立 NodeLoc 新功能」的状态；外部服务地址不被改写成 `/api/v1`。任何有资金或积分副作用的重试先满足幂等契约。
 
+收口评估
+
+| 旧入口/能力 | 状态 | 判断依据与边界 |
+| --- | --- | --- |
+| Linux.do Credit 帖子打赏 | **保持独立服务** | [LDC 打赏服务](../../lib/modules/ldc_reward/services/ldc_reward_service.dart)直接请求 `credit.linux.do`，使用该服务的凭证和用户标识；NodeLoc 的 `tips` 是另一项帖子业务，不能用 NodeLoc 帖子 ID、用户 ID 或登录态替换。不得向该域名发送 NodeLoc Bearer，也不得在 NodeLoc 帖子上把它呈现成 NodeLoc 打赏。
+| LDC/CDK OAuth 与余额/积分 | **保持独立服务** | [LDC](../../lib/services/ldc_oauth_service.dart)、[CDK](../../lib/services/cdk_oauth_service.dart)授权及其余额服务分别属于 Linux.do 生态，使用各自外站会话。NodeLoc OAuth 应用管理和登录授权不提供这些业务的兼容会话；外站地址和凭证不改写或转发到 `/api/v1`。
+| 旧站 mini-app API | **隐藏** | [旧小程序服务](../../lib/modules/mini_apps/mini_app_service.dart)请求 `/mini-app-api/*`，没有已确认的 NodeLoc 兼容协议。当前导航注册仍可打开旧画廊，因此该分类是 NodeLoc 产品路径的收口决定，不代表旧入口已从客户端移除；NodeLoc 小程序需单独按其接口、凭据及运行约定立项。
+| Notion 内容同步 | **适配新数据源** | Notion API 是独立第三方服务，保留其原地址及独立凭证。手动同步编排可接收主题详情，但[收藏自动同步](../../lib/services/notion/notion_bookmark_auto_sync.dart)目前调用 `DiscourseService().getTopicDetail(topicId)`；在 NodeLoc 内容路径接入前不得触发该旧读取。适配应从 NodeLoc 当前详情/帖子数据生成 Notion 内容，不能用同 ID 回查 Linux.do；依赖 F-11 的主题和帖子数据。
+| 外部媒体与上传宿主 | **适配新数据源** | NodeLoc 正文资源按站点 origin 解析，绝对外站 URL 继续指向原宿主；上传采用 NodeLoc `/uploads` 响应给出的 `upload.url`。外站媒体/上传地址不改写成 NodeLoc API 路径，也不附带 NodeLoc API Bearer。接口差异见[上传、头像与附件](nodeloc-api-differences.md)及 F-13。
+| 旧站支付/交易入口 | **隐藏** | 差异文档未发现可替换旧社区交易层的协议；NodeLoc 的担保交易、钱包、推广、商户支付和积分交易属于独立业务，若产品决定接入须另立 NodeLoc 功能，并按端点要求处理费用、商户签名、权限及幂等键。不能把旧支付请求改写成 `/api/v1`。
+
+- [x] 已为 Credit、LDC/CDK OAuth、旧 mini-app、Notion、外部媒体/上传和支付逐项确定唯一收口状态；NodeLoc 同名业务均单独界定。
+- [x] 已核对服务地址边界：Notion、Credit、CDK/LDC 与外站媒体保持各自 origin；只有 NodeLoc 社区资源和 API 按 NodeLoc origin 规则解析。
+- [x] **实现边界**：本节完成能力归类，不代表已移除旧 mini-app 导航或已将 Notion 自动同步改为 NodeLoc 数据源；这两项运行时状态已明确记录，须在 F-03/Notion 接入实现中验收。不得将本评估记录当作端到端迁移完成证明。
+- [x] 本评估没有资金或积分写操作，不需线上交易验证；未来每个可能重试的有副作用请求须先确认端点幂等契约并复用同一 `Idempotency-Key`。
+
 ## 任务完成与入口收口
 
 逐项验收时，更新任务状态并记录对应页面/服务、接口样本、定向测试和请求记录。测试优先使用固定样本覆盖分页结束、权限、空字段、错误码和用户切换；实际写操作用有授权的测试环境。触及渲染子模块时按 `fluxdo-render` skill 验证。
