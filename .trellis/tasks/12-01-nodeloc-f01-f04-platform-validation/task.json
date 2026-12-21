@@ -1,0 +1,29 @@
+{
+  "id": "nodeloc-f01-f04-platform-validation",
+  "name": "nodeloc-f01-f04-platform-validation",
+  "title": "NodeLoc F01–F04 平台验收",
+  "description": "记录 Windows 旧协议升级与 F01–F04 真机验收结果，区分实际设备、生产 API 与受控测试证据。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": "packages/fluxdo_render",
+  "priority": "P2",
+  "creator": "maintainer",
+  "assignee": "maintainer",
+  "createdAt": "2026-12-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "NodeLoc",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-01-windows-legacy-protocol-upgrade-validation",
+    "12-01-nodeloc-f01-f04-device-validation"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

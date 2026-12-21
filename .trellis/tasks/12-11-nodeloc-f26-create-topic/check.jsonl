@@ -1,0 +1,2 @@
+{"file": "AGENTS.md", "reason": "验证范围、架构守卫和工作区并行改动约束"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "检查跨层契约与行为边界"}

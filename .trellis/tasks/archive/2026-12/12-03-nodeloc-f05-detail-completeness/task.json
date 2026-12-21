@@ -1,0 +1,33 @@
+{
+  "id": "nodeloc-f05-detail-completeness",
+  "name": "nodeloc-f05-detail-completeness",
+  "title": "完善 NodeLoc 节点详情约束与规则状态展示",
+  "description": "补齐 F05 节点详情页对标签限制和规则空/缺失状态的展示，并覆盖相应回归测试。",
+  "status": "completed",
+  "dev_type": "frontend",
+  "scope": "nodeloc",
+  "package": ".",
+  "priority": "P2",
+  "creator": "maintainer",
+  "assignee": "maintainer",
+  "createdAt": "2026-12-03",
+  "completedAt": "2026-12-03",
+  "branch": "NodeLoc",
+  "base_branch": "NodeLoc",
+  "worktree_path": null,
+  "commit": "5b747753d015af7c5f66ea82cd593c4079a0c7db",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "lib/pages/nodeloc_node_detail_page.dart",
+    "lib/l10n/modules/categoryTag/categoryTag_zh.arb",
+    "lib/l10n/modules/categoryTag/categoryTag_en.arb",
+    "lib/l10n/modules/categoryTag/categoryTag_zh_HK.arb",
+    "lib/l10n/modules/categoryTag/categoryTag_zh_TW.arb",
+    "test/widgets/nodeloc_directory_page_test.dart"
+  ],
+  "notes": "",
+  "meta": {}
+}

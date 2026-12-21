@@ -1,0 +1,2 @@
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"收藏服务、页面和控制器共同保持发起时的会话身份"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用现有通知分页模式、详情定位和传输层的 204 处理"}

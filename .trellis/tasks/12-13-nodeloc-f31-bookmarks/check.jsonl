@@ -1,0 +1,2 @@
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"验证切换账号时清空页面和拒收迟到响应，分开记录自动化、网页和真机证据"}
+{"file":".trellis/spec/nodeloc/topics-list.md","reason":"参考列表去重、游标终止和刷新竞态的验证方式，收藏分页使用独立的 before 契约"}
