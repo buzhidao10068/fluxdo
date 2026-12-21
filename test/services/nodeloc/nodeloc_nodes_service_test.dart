@@ -438,10 +438,11 @@ void main() {
 
     expect(controller.detail!.posts.map((post) => post.postNumber), [1, 2, 3]);
     expect(controller.hasMore, isFalse);
-    expect(
-      requests.map((request) => request.queryParameters),
-      [<String, dynamic>{}, {'after': 1}, {'after': 2}],
-    );
+    expect(requests.map((request) => request.queryParameters), [
+      <String, dynamic>{},
+      {'after': 1},
+      {'after': 2},
+    ]);
   });
 
   test('刷新取消中的分页并忽略迟到的旧页响应', () async {

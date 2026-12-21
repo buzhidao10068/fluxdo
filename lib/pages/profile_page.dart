@@ -1,4 +1,5 @@
 import 'package:common_ui/common_ui.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -674,7 +675,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   Widget _buildError(ThemeData theme, String error) {
     return Card(
       color: theme.colorScheme.errorContainer.withValues(alpha: 0.3),
-      shape: RoundedSuperellipseBorder(borderRadius: context.shapes.borderRadius(20)),
+      shape: RoundedSuperellipseBorder(
+        borderRadius: context.shapes.borderRadius(20),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -760,7 +763,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     ];
 
     return Card(
-      shape: RoundedSuperellipseBorder(borderRadius: context.shapes.borderRadius(20)),
+      shape: RoundedSuperellipseBorder(
+        borderRadius: context.shapes.borderRadius(20),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(12),
