@@ -1,0 +1,65 @@
+# Developer identity (local only)
+.developer
+
+# Current task pointer (each dev works on different task)
+.current-task
+
+# Session/window scoped runtime state
+.runtime/
+
+# Ralph Loop state file
+.ralph-state.json
+
+# Agent runtime files
+.agents/
+.agent-log
+.session-id
+
+# Task directory runtime files
+.plan-log
+
+# Atomic update temp files
+*.tmp
+
+# Update backup directories
+.backup-*
+
+# Conflict resolution temp files
+*.new
+
+# Python cache
+**/__pycache__/
+**/*.pyc
+
+# 仅归档工作流、规范和任务资料；安装状态及运行输出留在本地。
+/*
+!/.gitignore
+!/.version
+!/config.yaml
+!/workflow.md
+!/agents/
+!/scripts/
+!/spec/
+!/tasks/
+!/workspace/
+
+# 任务目录只收直接文档、上下文索引和验证脚本，不收嵌套测试工程。
+/tasks/*/*
+!/tasks/*/*.md
+!/tasks/*/task.json
+!/tasks/*/implement.jsonl
+!/tasks/*/check.jsonl
+!/tasks/*/*.ps1
+!/tasks/archive/
+!/tasks/archive/*/
+!/tasks/archive/*/*/
+/tasks/archive/*/*/*
+!/tasks/archive/*/*/*.md
+!/tasks/archive/*/*/task.json
+!/tasks/archive/*/*/implement.jsonl
+!/tasks/archive/*/*/check.jsonl
+!/tasks/archive/*/*/*.ps1
+
+# 个人工作区和会话日志留在本地，仅保留共享入口。
+/workspace/*
+!/workspace/index.md

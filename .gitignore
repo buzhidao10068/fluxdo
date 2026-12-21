@@ -76,9 +76,8 @@ ios/rust_libs/
 # Codex
 .codex/
 
-# Local Trellis installation and generated project guidance
+# Local generated project guidance
 /.agents/
-/.trellis/
 
 # Melos
 .melos_tool/
