@@ -26,14 +26,16 @@ Map<String, dynamic> pendingExport() => {
   'expires_at': null,
 };
 
-Map<String, dynamic> readyExport({String? downloadUrl}) => {
-  ...pendingExport(),
-  'status': 'ready',
-  'ready_at': '2026-12-10T19:24:57.620131+08:00',
-  'expires_at': '2026-12-17T19:24:57.620012+08:00',
-  'size_bytes': 755,
-  'download_url': downloadUrl ?? '/api/v1/me/export/1/download',
-};
+Map<String, dynamic> readyExport({String? downloadUrl, DateTime? expiresAt}) =>
+    {
+      ...pendingExport(),
+      'status': 'ready',
+      'ready_at': '2026-12-10T19:24:57.620131+08:00',
+      'expires_at':
+          expiresAt?.toIso8601String() ?? '2026-12-17T19:24:57.620012+08:00',
+      'size_bytes': 755,
+      'download_url': downloadUrl ?? '/api/v1/me/export/1/download',
+    };
 
 class _PathProvider extends PathProviderPlatform {
   _PathProvider(this.path);
@@ -115,6 +117,10 @@ void main() {
     adapter.respond = (_) => authReply({'export': readyExport()});
     final ready = await service.read(scope: session.scope);
     expect(ready.status, 'ready');
+    expect(
+      ready.expiresAt?.toUtc(),
+      DateTime.utc(2026, 12, 17, 11, 24, 57, 620, 12),
+    );
     expect(ready.sizeBytes, 755);
     expect(ready.downloadUrl, '/api/v1/me/export/1/download');
     expect(adapter.requests.map((request) => request.method), ['GET', 'GET']);
@@ -162,7 +168,11 @@ void main() {
         },
       );
     };
-    final ready = NodeLocAccountExport.fromJson(readyExport());
+    final ready = NodeLocAccountExport.fromJson(
+      readyExport(
+        expiresAt: DateTime.now().toUtc().add(const Duration(days: 1)),
+      ),
+    );
     var progress = 0;
     final path = await service.download(
       export: ready,
@@ -177,22 +187,52 @@ void main() {
     expect(adapter.requests.single.uri.path, '/api/v1/me/export/1/download');
   });
 
+  test('已过期的就绪导出在下载前拒绝，不发送请求或创建文件', () async {
+    final expired = NodeLocAccountExport.fromJson(
+      readyExport(
+        expiresAt: DateTime.now().toUtc().subtract(const Duration(days: 1)),
+      ),
+    );
+    expect(
+      () => service.download(
+        export: expired,
+        scope: session.scope,
+        cancelToken: CancelToken(),
+        onProgress: (_, _) {},
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          'NodeLoc 导出文件已过期',
+        ),
+      ),
+    );
+    expect(adapter.requests, isEmpty);
+    expect(await sandbox.list().isEmpty, isTrue);
+  });
+
   test('鎷掔粷閿欒涓嬭浇鍦板潃銆侀潪 ZIP 鍐呭銆佺己澶辨枃浠跺悕涓庨潪 200锛屼笖涓嶇暀涓嬫枃浠', () async {
     DownloadService.debugIsIOSOverride = false;
-    final ready = NodeLocAccountExport.fromJson(readyExport());
+    final expiresAt = DateTime.now().toUtc().add(const Duration(days: 1));
+    final ready = NodeLocAccountExport.fromJson(
+      readyExport(expiresAt: expiresAt),
+    );
     for (final url in [
       'https://evil.example/file.zip',
       '/api/v1/me/export/2/download',
       '/api/v1/me/export/1/download?next=https://evil.example',
     ]) {
       await expectLater(
-        service.download(
-          export: NodeLocAccountExport.fromJson(readyExport(downloadUrl: url)),
+        () => service.download(
+          export: NodeLocAccountExport.fromJson(
+            readyExport(downloadUrl: url, expiresAt: expiresAt),
+          ),
           scope: session.scope,
           cancelToken: CancelToken(),
           onProgress: (_, _) {},
         ),
-        throwsA(anything),
+        throwsArgumentError,
       );
     }
     expect(adapter.requests, isEmpty);
@@ -216,6 +256,7 @@ void main() {
       ResponseBody.fromBytes(Uint8List(0), 403),
     ]) {
       adapter.respond = (_) async => response;
+      final before = adapter.requests.length;
       await expectLater(
         service.download(
           export: ready,
@@ -223,8 +264,19 @@ void main() {
           cancelToken: CancelToken(),
           onProgress: (_, _) {},
         ),
-        throwsA(anything),
+        throwsA(
+          response.statusCode == 200
+              ? isA<NodeLocProtocolException>()
+                    .having((error) => error.statusCode, 'statusCode', 200)
+                    .having((error) => error.cause, 'cause', isFormatException)
+              : isA<NodeLocApiException>().having(
+                  (error) => error.statusCode,
+                  'statusCode',
+                  response.statusCode,
+                ),
+        ),
       );
+      expect(adapter.requests, hasLength(before + 1));
     }
     expect(await Directory(sandbox.path).list().isEmpty, isTrue);
     expect(
