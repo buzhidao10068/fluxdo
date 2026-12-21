@@ -73,11 +73,9 @@ ios/rust_libs/
 # FVM Version Cache
 .fvm/
 
-# Codex
-.codex/
+# Codex project configuration and hooks are shared with the repository.
 
-# Local generated project guidance
-/.agents/
+# Project agent skills are shared and versioned under .agents/skills/.
 
 # Melos
 .melos_tool/
